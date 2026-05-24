@@ -1,0 +1,92 @@
+{
+  "theme": "light",
+  "archetype": "Organic & Earthy",
+  "domain": "Finance & Expense Tracking",
+  "colors": {
+    "background": "40 14% 97%",
+    "foreground": "153 28% 14%",
+    "primary": "155 16% 35%",
+    "primary_foreground": "0 0% 100%",
+    "secondary": "43 19% 90%",
+    "secondary_foreground": "153 28% 14%",
+    "muted": "34 19% 94%",
+    "muted_foreground": "220 9% 46%",
+    "accent": "14 63% 57%",
+    "accent_foreground": "0 0% 100%",
+    "border": "40 12% 88%",
+    "input": "40 12% 88%",
+    "ring": "155 16% 35%",
+    "chart_1": "155 16% 35%",
+    "chart_2": "14 63% 57%",
+    "chart_3": "33 63% 60%",
+    "chart_4": "203 11% 50%",
+    "chart_5": "153 28% 14%"
+  },
+  "typography": {
+    "heading_font": "Work Sans",
+    "body_font": "IBM Plex Sans",
+    "h1": "text-4xl sm:text-5xl tracking-tight font-light",
+    "h2": "text-2xl sm:text-3xl tracking-tight",
+    "h3": "text-xl sm:text-2xl",
+    "h4": "text-lg sm:text-xl font-medium",
+    "body": "text-base leading-relaxed",
+    "small": "text-sm tracking-wide"
+  },
+  "layout_and_spacing": {
+    "general": "Generous spacing. Use p-6 or p-8 for containers. Avoid default p-4.",
+    "dashboard_grid": "MODE B: Control Room Grid. grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with gap-6.",
+    "widget_spans": {
+      "summary_cards": "col-span-1",
+      "pie_chart": "col-span-1 md:col-span-2 row-span-2",
+      "recent_transactions": "col-span-1 md:col-span-2 row-span-2"
+    },
+    "surface_strategy": "Neumorphism & Grid Borders. Use flat solid backgrounds with subtle 1px border-border and no shadow by default. Hover adds slight lift (-translate-y-1) and shadow-sm."
+  },
+  "components": {
+    "cards": "Go cardless or minimal. Flat backgrounds, sharp edges or max 8px radius (rounded-md).",
+    "tables": "Shadcn Table. Clean rows. Hover state on rows: hover:bg-muted/50.",
+    "modals": "Shadcn Dialog for detailed transaction views. Use backdrop-blur-sm for the overlay.",
+    "buttons": "Shadcn Button. Primary uses Sage Green. Subtle hover states (brightness change). Add rounded-md.",
+    "forms": "Shadcn Form, Input, Select. Ensure 1px borders. For the scraper credentials, use input type password and add a lock icon.",
+    "charts": "Recharts PieChart inside Shadcn Chart container. Use the defined organic chart colors.",
+    "date_picker": "Shadcn Popover + Calendar for custom date ranges."
+  },
+  "interactions_and_motion": {
+    "hover": "All interactive elements must have explicit hover states (e.g., hover:bg-primary/90).",
+    "transitions": "Use transition-all duration-200 ease-in-out for buttons and cards.",
+    "lists": "Staggered entrance for transaction lists using Framer Motion (optional but recommended)."
+  },
+  "icons_and_assets": {
+    "icon_library": "@phosphor-icons/react",
+    "image_urls": [
+      {
+        "category": "login_background",
+        "url": "https://static.prod-images.emergentagent.com/jobs/acaf8480-aa4f-435c-b11c-2de39044c0d5/images/28725e17cb61173540e73a1ae1d615d051aa120414a4cd1e3c2f9683abddc2cb.png",
+        "description": "Minimalist abstract organic shapes, warm earthy tones, used for the left/right split panel on the login/register screen."
+      }
+    ]
+  },
+  "instructions_to_main_agent": {
+    "setup": [
+      "yarn add @phosphor-icons/react recharts",
+      "Update tailwind.config.js to include the exact HSL colors defined in this JSON. Update index.css variables.",
+      "Add Google Fonts for Work Sans and IBM Plex Sans to index.html."
+    ],
+    "features": [
+      "1. Build a secure JWT-based Auth page. Split screen layout: left side form, right side uses the login_background image with bg-cover and bg-center.",
+      "2. Dashboard layout: Sidebar (or top nav with sticky header using Crystal Glass backdrop-blur-md bg-background/80) + Main Content Area.",
+      "3. Bank Scraper Settings: Create a dedicated Shadcn Form to input israeli-bank-scrapers credentials. Add a visual 'Encrypted' lock icon (Phosphor) to reassure users. Add a toggle for 'Weekly Automatic Scanning' and a 'Manual Scan' action button.",
+      "4. Expense Dashboard: Top row for summary metrics (Total Spent, etc.). Middle section for Recharts Pie Chart (Expenses by Category) and a Date Range Filter (Shadcn DatePicker).",
+      "5. Transactions Table: Detailed list. Clicking a row opens a Shadcn Dialog showing full transaction details and the AI-assigned category (via Gemini).",
+      "6. AI Categorization: Integrate Gemini 3 Flash to categorize transaction data returning standard JSON objects.",
+      "7. MUST ADD data-testid attributes to all buttons, inputs, dialogs, and key elements (e.g., data-testid='manual-scan-btn')."
+    ],
+    "design_rules": [
+      "NEVER use pure black or pure white unless specified. The background is a bone white, text is a deep forest slate.",
+      "Headings MUST be Work Sans, tightly tracked.",
+      "Avoid the generic 'SaaS blue' or fintech purple/teal. Stick to the Organic Sage & Terracotta palette.",
+      "Use explicit hover text colors (e.g., hover:text-white) when background changes.",
+      "Containers must have internal padding (p-6) to avoid text collision with borders."
+    ]
+  }
+}
