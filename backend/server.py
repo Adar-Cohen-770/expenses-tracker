@@ -10,7 +10,7 @@ load_dotenv(ROOT_DIR / '.env')
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import logging
-from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from pydantic import BaseModel, Field, ConfigDict, EmailStr, validator
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -96,6 +96,12 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str
     name: str
+    
+    @validator('password')
+    def password_min_length(cls, v):
+        if len(v) < 6:
+            raise ValueError('Password must be at least 6 characters')
+        return v
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -227,7 +233,11 @@ async def get_accounts(current_user: dict = Depends(get_current_user)):
 
 @api_router.delete("/accounts/{account_id}")
 async def delete_account(account_id: str, current_user: dict = Depends(get_current_user)):
-    result = await db.bank_accounts.delete_one({"_id": ObjectId(account_id), "user_id": current_user["_id"]})
+    try:
+        obj_id = ObjectId(account_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid account id")
+    result = await db.bank_accounts.delete_one({"_id": obj_id, "user_id": current_user["_id"]})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Account not found")
     await db.transactions.delete_many({"account_id": account_id})
@@ -334,7 +344,11 @@ async def manual_scrape(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/scrape/account/{account_id}")
 async def scrape_single_account(account_id: str, current_user: dict = Depends(get_current_user)):
-    account = await db.bank_accounts.find_one({"_id": ObjectId(account_id), "user_id": current_user["_id"]})
+    try:
+        obj_id = ObjectId(account_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid account id")
+    account = await db.bank_accounts.find_one({"_id": obj_id, "user_id": current_user["_id"]})
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     
@@ -502,7 +516,7 @@ app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.environ.get('FRONTEND_URL', 'http://localhost:3000')],
+    allow_origins=[o.strip() for o in os.environ.get('CORS_ORIGINS', 'http://localhost:3000').split(',')] if os.environ.get('CORS_ORIGINS', '*') != '*' else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
