@@ -8,6 +8,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recha
 import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { toast } from 'sonner';
 import {
   Wallet,
   TrendUp,
@@ -71,12 +72,29 @@ export const Dashboard = () => {
 
   const handleManualScrape = async () => {
     setScraping(true);
+    const scrapeToast = toast.loading('סורק חשבונות... זה עשוי לקחת עד 3 דקות');
     try {
-      await axios.post(`${API}/scrape/manual`, {}, { withCredentials: true });
+      const { data } = await axios.post(`${API}/scrape/manual`, {}, { withCredentials: true });
+      toast.dismiss(scrapeToast);
+
+      const results = data.results || [];
+      const successes = results.filter((r) => r.success);
+      const failures = results.filter((r) => !r.success);
+
+      if (successes.length > 0) {
+        const totalTxns = successes.reduce((sum, r) => sum + (r.transaction_count || 0), 0);
+        toast.success(`סריקה הושלמה: ${successes.length} חשבונות, ${totalTxns} עסקאות`);
+      }
+
+      failures.forEach((r) => {
+        toast.error(`${r.bank_name}: ${r.error || 'סריקה נכשלה'}`, { duration: 10000 });
+      });
+
       await loadData();
-      alert('הסריקה הושלמה בהצלחה!');
     } catch (error) {
-      alert('שגיאה בסריקה: ' + (error.response?.data?.detail || error.message));
+      toast.dismiss(scrapeToast);
+      const msg = error.response?.data?.detail || error.message;
+      toast.error('שגיאה בסריקה: ' + msg);
     } finally {
       setScraping(false);
     }

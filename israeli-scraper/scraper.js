@@ -7,6 +7,15 @@ async function scrapeAccount(companyId, credentials) {
       startDate: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000), // Last 90 days
       combineInstallments: false,
       showBrowser: false,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-software-rasterizer',
+        '--no-zygote',
+        '--single-process',
+      ],
     };
 
     const scraper = createScraper(options);
@@ -33,23 +42,32 @@ async function scrapeAccount(companyId, credentials) {
   }
 }
 
-// Read from command line args
-const args = process.argv.slice(2);
-if (args.length < 3) {
-  console.error(JSON.stringify({ success: false, errorMessage: 'Missing arguments' }));
-  process.exit(1);
-}
+// Read credentials from stdin (more secure than argv)
+let stdinData = '';
+process.stdin.on('data', (chunk) => {
+  stdinData += chunk;
+});
 
-const companyId = args[0];
-const username = args[1];
-const password = args[2];
+process.stdin.on('end', () => {
+  try {
+    const { companyId, username, password } = JSON.parse(stdinData);
 
-scrapeAccount(companyId, { username, password })
-  .then(result => {
-    console.log(JSON.stringify(result));
-    process.exit(0);
-  })
-  .catch(error => {
-    console.error(JSON.stringify({ success: false, errorMessage: error.message }));
+    if (!companyId || !username || !password) {
+      console.log(JSON.stringify({ success: false, errorMessage: 'Missing credentials' }));
+      process.exit(1);
+    }
+
+    scrapeAccount(companyId, { username, password })
+      .then((result) => {
+        console.log(JSON.stringify(result));
+        process.exit(0);
+      })
+      .catch((error) => {
+        console.log(JSON.stringify({ success: false, errorMessage: error.message }));
+        process.exit(1);
+      });
+  } catch (e) {
+    console.log(JSON.stringify({ success: false, errorMessage: `Invalid input: ${e.message}` }));
     process.exit(1);
-  });
+  }
+});

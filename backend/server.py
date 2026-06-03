@@ -507,14 +507,41 @@ async def categorize_transaction(description: str) -> str:
 
 async def scrape_account_data(account_id: str, company_id: str, username: str, password: str, user_id: str):
     try:
-        result = subprocess.run(
-            ["node", "/app/israeli-scraper/scraper.js", company_id, username, password],
+        # Pass credentials via stdin (more secure than argv)
+        input_data = json.dumps({
+            "companyId": company_id,
+            "username": username,
+            "password": password
+        })
+        
+        result = await asyncio.to_thread(
+            subprocess.run,
+            ["node", "/app/israeli-scraper/scraper.js"],
+            input=input_data,
             capture_output=True,
             text=True,
             timeout=180
         )
         
-        data = json.loads(result.stdout)
+        if result.returncode != 0 and not result.stdout:
+            logging.error(f"Scraper exit {result.returncode}: stderr={result.stderr[:500]}")
+            return {"success": False, "error": f"Scraper failed: {result.stderr[:300]}"}
+        
+        try:
+            # The scraper may emit debug logs - get only the last JSON line
+            stdout_lines = [l.strip() for l in result.stdout.strip().split('\n') if l.strip()]
+            json_line = None
+            for line in reversed(stdout_lines):
+                if line.startswith('{') and line.endswith('}'):
+                    json_line = line
+                    break
+            if not json_line:
+                logging.error(f"No JSON in scraper stdout: {result.stdout[:500]}")
+                return {"success": False, "error": "Scraper produced no valid output"}
+            data = json.loads(json_line)
+        except json.JSONDecodeError as je:
+            logging.error(f"Scraper invalid JSON: stdout={result.stdout[:500]} stderr={result.stderr[:500]}")
+            return {"success": False, "error": f"Invalid scraper response: {je}"}
         
         if not data.get("success"):
             return {"success": False, "error": data.get("errorMessage", "Scraping failed")}
