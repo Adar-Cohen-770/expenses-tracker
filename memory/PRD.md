@@ -36,8 +36,19 @@
 - ✅ RTL Hebrew UI with sage green / terracotta organic design
 - ✅ Work Sans + IBM Plex Sans fonts
 
+## Implemented Features (Phase 2 - Feb 2026)
+- ✅ Emergent-managed Google OAuth (sign-in button on login + register pages)
+- ✅ AuthCallback handler that exchanges session_id for JWT cookies
+- ✅ Email OTP 2FA via Resend (6-digit code, 10-min expiry)
+- ✅ POST /api/auth/verify-otp, /resend-otp, /2fa/enable, /2fa/disable, /google/session
+- ✅ OTP TTL index on MongoDB (auto-cleanup)
+- ✅ Beautiful OTP verification page with countdown resend
+- ✅ Settings page with profile display + 2FA toggle
+- ✅ User model now tracks auth_provider ('local' | 'google') and two_fa_enabled
+
 ## Test Results
-- Backend: 28/28 tests passed (100%) - auth, accounts CRUD, transactions, analytics, data isolation, auth gating
+- Phase 1 Backend: 28/28 tests passed (100%)
+- Phase 2 Backend: 49/49 tests passed (100%) - includes regression + new OTP/Google tests
 
 ## Backlog (P1/P2)
 ### P1 - Important

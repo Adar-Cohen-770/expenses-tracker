@@ -197,7 +197,7 @@ async def send_otp_email(email: str, otp: str, name: str = ""):
     params = {
         "from": SENDER_EMAIL,
         "to": [email],
-        "subject": f"קוד אימות: {otp}",
+        "subject": "קוד אימות למעקב הוצאות",
         "html": html_content,
     }
     try:
@@ -355,7 +355,8 @@ async def google_session(data: GoogleSessionRequest, response: Response):
                 raise HTTPException(status_code=401, detail="Invalid session")
             session_data = res.json()
     except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Auth provider error: {e}")
+        logging.error(f"Auth provider connection error: {e}")
+        raise HTTPException(status_code=502, detail="Authentication provider unavailable")
     
     email = session_data["email"].lower()
     name = session_data.get("name", email.split("@")[0])
