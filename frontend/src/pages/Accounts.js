@@ -14,7 +14,8 @@ import {
   SelectValue,
 } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import { CaretRight, Plus, Trash, LockKey, Bank as BankIcon } from '@phosphor-icons/react';
+import { CaretRight, Plus, Trash, LockKey, Bank as BankIcon, Sparkle } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -86,6 +87,19 @@ export const Accounts = () => {
     }
   };
 
+  const handleCreateDemoAccount = async () => {
+    setLoading(true);
+    try {
+      await axios.post(`${API}/accounts/demo`, {}, { withCredentials: true });
+      toast.success('חשבון דמו נוצר עם 60 עסקאות לדוגמה!');
+      await loadAccounts();
+    } catch (error) {
+      toast.error('שגיאה: ' + (error.response?.data?.detail || error.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleBankSelect = (value) => {
     const bank = ISRAELI_BANKS.find((b) => b.id === value);
     setFormData({ ...formData, company_id: value, bank_name: bank?.name || '' });
@@ -116,6 +130,26 @@ export const Accounts = () => {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8">
+        <div className="mb-6 p-4 bg-accent/10 border border-accent/30 rounded-md flex items-start gap-3">
+          <Sparkle size={24} className="text-accent flex-shrink-0 mt-1" weight="duotone" />
+          <div className="flex-1">
+            <h3 className="font-medium mb-1">מפחד להוסיף נתונים אמיתיים?</h3>
+            <p className="text-sm text-muted-foreground mb-3">
+              צור חשבון דמו עם 60 עסקאות מדומות לדוגמה כדי לראות איך המערכת עובדת. ללא צורך בפרטי בנק אמיתיים.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCreateDemoAccount}
+              disabled={loading}
+              data-testid="create-demo-account-button"
+            >
+              <Sparkle size={16} className="mr-2" weight="duotone" />
+              {loading ? 'יוצר...' : 'צור חשבון דמו'}
+            </Button>
+          </div>
+        </div>
+
         <div className="mb-6 p-4 bg-muted/30 border border-border rounded-md flex items-start gap-3">
           <LockKey size={24} className="text-primary flex-shrink-0 mt-1" weight="duotone" />
           <div>
@@ -148,9 +182,20 @@ export const Accounts = () => {
               >
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3">
-                    <BankIcon size={32} weight="duotone" className="text-primary" />
+                    {account.is_demo ? (
+                      <Sparkle size={32} weight="duotone" className="text-accent" />
+                    ) : (
+                      <BankIcon size={32} weight="duotone" className="text-primary" />
+                    )}
                     <div>
-                      <h3 className="font-medium">{account.bank_name}</h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-medium">{account.bank_name}</h3>
+                        {account.is_demo && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-accent/20 text-accent font-medium" data-testid={`demo-badge-${account.id}`}>
+                            דמו
+                          </span>
+                        )}
+                      </div>
                       <p className="text-sm text-muted-foreground">{account.username}</p>
                     </div>
                   </div>

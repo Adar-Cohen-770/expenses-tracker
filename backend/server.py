@@ -150,6 +150,7 @@ class BankAccountResponse(BaseModel):
     company_id: str
     username: str
     created_at: str
+    is_demo: bool = False
 
 class TransactionResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -462,13 +463,14 @@ async def create_account(account: BankAccountCreate, current_user: dict = Depend
 
 @api_router.get("/accounts", response_model=List[BankAccountResponse])
 async def get_accounts(current_user: dict = Depends(get_current_user)):
-    accounts = await db.bank_accounts.find({"user_id": current_user["_id"]}, {"_id": 1, "bank_name": 1, "company_id": 1, "username": 1, "created_at": 1}).to_list(1000)
+    accounts = await db.bank_accounts.find({"user_id": current_user["_id"]}, {"_id": 1, "bank_name": 1, "company_id": 1, "username": 1, "created_at": 1, "is_demo": 1}).to_list(1000)
     return [BankAccountResponse(
         id=str(acc["_id"]),
         bank_name=acc["bank_name"],
         company_id=acc["company_id"],
         username=acc["username"],
-        created_at=acc["created_at"].isoformat()
+        created_at=acc["created_at"].isoformat(),
+        is_demo=acc.get("is_demo", False)
     ) for acc in accounts]
 
 @api_router.delete("/accounts/{account_id}")
@@ -482,6 +484,116 @@ async def delete_account(account_id: str, current_user: dict = Depends(get_curre
         raise HTTPException(status_code=404, detail="Account not found")
     await db.transactions.delete_many({"account_id": account_id})
     return {"message": "Account deleted"}
+
+# Demo account creation
+DEMO_TRANSACTIONS = [
+    # מזון
+    {"desc": "סופר-פארם קניון", "amount": -120, "category": "מזון"},
+    {"desc": "שופרסל דיל", "amount": -485, "category": "מזון"},
+    {"desc": "רמי לוי שיווק", "amount": -342, "category": "מזון"},
+    {"desc": "מאפיית לחמים", "amount": -45, "category": "מזון"},
+    {"desc": "טיב טעם", "amount": -278, "category": "מזון"},
+    {"desc": "אוסם ישראל", "amount": -156, "category": "מזון"},
+    {"desc": "בית קפה ארומה", "amount": -42, "category": "מזון"},
+    {"desc": "מסעדת אגאדיר", "amount": -185, "category": "מזון"},
+    {"desc": "פיצה האט", "amount": -89, "category": "מזון"},
+    # תחבורה
+    {"desc": "סונול תחנת דלק", "amount": -350, "category": "תחבורה"},
+    {"desc": "פז דלק", "amount": -280, "category": "תחבורה"},
+    {"desc": "רב קו - תחבורה ציבורית", "amount": -213, "category": "תחבורה"},
+    {"desc": "Gett מונית", "amount": -68, "category": "תחבורה"},
+    {"desc": "כביש 6 - חוצה ישראל", "amount": -32, "category": "תחבורה"},
+    {"desc": "חניון עזריאלי", "amount": -45, "category": "תחבורה"},
+    # בידור
+    {"desc": "Netflix מנוי חודשי", "amount": -55, "category": "בידור"},
+    {"desc": "Spotify Premium", "amount": -19.90, "category": "בידור"},
+    {"desc": "סינמה סיטי - כרטיסים", "amount": -78, "category": "בידור"},
+    {"desc": "Disney Plus", "amount": -27.90, "category": "בידור"},
+    {"desc": "קונצרט בהיכל התרבות", "amount": -240, "category": "בידור"},
+    # קניות
+    {"desc": "זארה Zara", "amount": -329, "category": "קניות"},
+    {"desc": "H&M", "amount": -189, "category": "קניות"},
+    {"desc": "Castro", "amount": -245, "category": "קניות"},
+    {"desc": "Amazon רכישה אונליין", "amount": -156.50, "category": "קניות"},
+    {"desc": "KSP אלקטרוניקה", "amount": -890, "category": "קניות"},
+    {"desc": "AliExpress", "amount": -67.30, "category": "קניות"},
+    # בריאות
+    {"desc": "סופר-פארם תרופות", "amount": -78, "category": "בריאות"},
+    {"desc": "קופת חולים - השתתפות", "amount": -25, "category": "בריאות"},
+    {"desc": "ביקור רופא פרטי", "amount": -350, "category": "בריאות"},
+    {"desc": "בדיקות מעבדה", "amount": -120, "category": "בריאות"},
+    # חשבונות
+    {"desc": "חברת חשמל", "amount": -425, "category": "חשבונות"},
+    {"desc": "פלאפון", "amount": -89, "category": "חשבונות"},
+    {"desc": "פרטנר אינטרנט", "amount": -120, "category": "חשבונות"},
+    {"desc": "מי אביבים - מים", "amount": -185, "category": "חשבונות"},
+    {"desc": "ארנונה - עירייה", "amount": -380, "category": "חשבונות"},
+    {"desc": "ביטוח רכב - מנורה", "amount": -290, "category": "חשבונות"},
+    # שונות
+    {"desc": "משיכה ממכשיר אוטומטי", "amount": -500, "category": "שונות"},
+    {"desc": "משכורת חודשית", "amount": 12500, "category": "שונות"},
+    {"desc": "החזר מס", "amount": 850, "category": "שונות"},
+]
+
+async def create_demo_transactions(account_id: str, user_id: str, count: int = 60):
+    """Create realistic-looking demo transactions"""
+    transactions = []
+    now = datetime.now(timezone.utc)
+    
+    for i in range(count):
+        template = random.choice(DEMO_TRANSACTIONS)
+        # Random date in last 90 days
+        days_ago = random.randint(0, 90)
+        txn_date = now - timedelta(days=days_ago)
+        # Add some noise to amount (±15%)
+        noise = random.uniform(0.85, 1.15)
+        amount = round(template["amount"] * noise, 2)
+        
+        txn = {
+            "user_id": user_id,
+            "account_id": account_id,
+            "date": txn_date.strftime("%Y-%m-%d"),
+            "processed_date": txn_date.strftime("%Y-%m-%d"),
+            "amount": amount,
+            "original_amount": amount,
+            "currency": "ILS",
+            "description": template["desc"],
+            "memo": "",
+            "category": template["category"],
+            "scraped_at": now
+        }
+        transactions.append(txn)
+    
+    if transactions:
+        await db.transactions.insert_many(transactions)
+    return len(transactions)
+
+@api_router.post("/accounts/demo", response_model=BankAccountResponse)
+async def create_demo_account(current_user: dict = Depends(get_current_user)):
+    """Create a demo bank account with realistic mock transactions"""
+    account_doc = {
+        "user_id": current_user["_id"],
+        "bank_name": "חשבון דמו",
+        "company_id": "demo",
+        "username": "demo_user",
+        "encrypted_password": encrypt_data("demo_password"),
+        "is_demo": True,
+        "created_at": datetime.now(timezone.utc)
+    }
+    result = await db.bank_accounts.insert_one(account_doc)
+    account_id = str(result.inserted_id)
+    
+    # Create demo transactions
+    await create_demo_transactions(account_id, current_user["_id"], count=60)
+    
+    return BankAccountResponse(
+        id=account_id,
+        bank_name="חשבון דמו",
+        company_id="demo",
+        username="demo_user",
+        created_at=account_doc["created_at"].isoformat(),
+        is_demo=True
+    )
 
 # Scraping endpoints
 async def categorize_transaction(description: str) -> str:
@@ -593,6 +705,18 @@ async def manual_scrape(current_user: dict = Depends(get_current_user)):
     results = []
     for account in accounts:
         account_id = str(account["_id"])
+        if account.get("is_demo"):
+            # Demo account - just add a few new transactions
+            count = await create_demo_transactions(account_id, current_user["_id"], count=random.randint(3, 8))
+            results.append({
+                "account_id": account_id,
+                "bank_name": account["bank_name"],
+                "success": True,
+                "transaction_count": count,
+                "is_demo": True
+            })
+            continue
+        
         password = decrypt_data(account["encrypted_password"])
         result = await scrape_account_data(
             account_id,
@@ -785,7 +909,7 @@ app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in os.environ.get('CORS_ORIGINS', 'http://localhost:3000').split(',')] if os.environ.get('CORS_ORIGINS', '*') != '*' else ["*"],
+    allow_origin_regex=r"https://.*\.preview\.emergentagent\.com|http://localhost:\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
