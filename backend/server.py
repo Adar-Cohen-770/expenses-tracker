@@ -1,89 +1,515 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
+import os
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import logging
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from typing import List, Optional
+import uuid
+from datetime import datetime, timezone, timedelta
+import bcrypt
+import jwt
+from bson import ObjectId
+import subprocess
+import json
+from cryptography.fernet import Fernet
+import base64
+from emergentintegrations.llm.chat import LlmChat, UserMessage
+import asyncio
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# Encryption setup
+ENCRYPTION_KEY = os.environ['ENCRYPTION_KEY'].encode()
+cipher = Fernet(ENCRYPTION_KEY)
+
+# JWT config
+JWT_SECRET = os.environ['JWT_SECRET']
+JWT_ALGORITHM = "HS256"
+
+# Create the main app
 app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Helper functions
+def hash_password(password: str) -> str:
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    return hashed.decode("utf-8")
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {"sub": user_id, "email": email, "exp": datetime.now(timezone.utc) + timedelta(minutes=15), "type": "access"}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def create_refresh_token(user_id: str) -> str:
+    payload = {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "refresh"}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def encrypt_data(data: str) -> str:
+    return cipher.encrypt(data.encode()).decode()
+
+def decrypt_data(encrypted: str) -> str:
+    return cipher.decrypt(encrypted.encode()).decode()
+
+async def get_current_user(request: Request):
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        user["_id"] = str(user["_id"])
+        user.pop("password_hash", None)
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+# Models
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str = "user"
+
+class BankAccountCreate(BaseModel):
+    bank_name: str
+    company_id: str
+    username: str
+    password: str
+
+class BankAccountResponse(BaseModel):
+    id: str
+    bank_name: str
+    company_id: str
+    username: str
+    created_at: str
+
+class TransactionResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    date: str
+    description: str
+    amount: float
+    category: str
+    currency: str
+    account_id: str
+
+class CategorySummary(BaseModel):
+    category: str
+    total: float
+    count: int
+
+class AnalyticsSummary(BaseModel):
+    total_spent: float
+    transaction_count: int
+    categories: List[CategorySummary]
+
+# Auth endpoints
+@api_router.post("/auth/register", response_model=UserResponse)
+async def register(user: UserRegister, response: Response):
+    email = user.email.lower()
+    existing = await db.users.find_one({"email": email})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+    hashed = hash_password(user.password)
+    user_doc = {
+        "email": email,
+        "password_hash": hashed,
+        "name": user.name,
+        "role": "user",
+        "created_at": datetime.now(timezone.utc)
+    }
+    result = await db.users.insert_one(user_doc)
+    user_id = str(result.inserted_id)
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
+    access_token = create_access_token(user_id, email)
+    refresh_token = create_refresh_token(user_id)
     
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return UserResponse(id=user_id, email=email, name=user.name, role="user")
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.post("/auth/login", response_model=UserResponse)
+async def login(credentials: UserLogin, response: Response):
+    email = credentials.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(credentials.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    user_id = str(user["_id"])
+    access_token = create_access_token(user_id, email)
+    refresh_token = create_refresh_token(user_id)
     
-    return status_checks
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return UserResponse(id=user_id, email=email, name=user["name"], role=user.get("role", "user"))
 
-# Include the router in the main app
+@api_router.post("/auth/logout")
+async def logout(response: Response, current_user: dict = Depends(get_current_user)):
+    response.delete_cookie(key="access_token", path="/")
+    response.delete_cookie(key="refresh_token", path="/")
+    return {"message": "Logged out successfully"}
+
+@api_router.get("/auth/me", response_model=UserResponse)
+async def get_me(current_user: dict = Depends(get_current_user)):
+    return UserResponse(id=current_user["_id"], email=current_user["email"], name=current_user["name"], role=current_user.get("role", "user"))
+
+# Bank Accounts endpoints
+@api_router.post("/accounts", response_model=BankAccountResponse)
+async def create_account(account: BankAccountCreate, current_user: dict = Depends(get_current_user)):
+    encrypted_password = encrypt_data(account.password)
+    account_doc = {
+        "user_id": current_user["_id"],
+        "bank_name": account.bank_name,
+        "company_id": account.company_id,
+        "username": account.username,
+        "encrypted_password": encrypted_password,
+        "created_at": datetime.now(timezone.utc)
+    }
+    result = await db.bank_accounts.insert_one(account_doc)
+    return BankAccountResponse(
+        id=str(result.inserted_id),
+        bank_name=account.bank_name,
+        company_id=account.company_id,
+        username=account.username,
+        created_at=account_doc["created_at"].isoformat()
+    )
+
+@api_router.get("/accounts", response_model=List[BankAccountResponse])
+async def get_accounts(current_user: dict = Depends(get_current_user)):
+    accounts = await db.bank_accounts.find({"user_id": current_user["_id"]}, {"_id": 1, "bank_name": 1, "company_id": 1, "username": 1, "created_at": 1}).to_list(1000)
+    return [BankAccountResponse(
+        id=str(acc["_id"]),
+        bank_name=acc["bank_name"],
+        company_id=acc["company_id"],
+        username=acc["username"],
+        created_at=acc["created_at"].isoformat()
+    ) for acc in accounts]
+
+@api_router.delete("/accounts/{account_id}")
+async def delete_account(account_id: str, current_user: dict = Depends(get_current_user)):
+    result = await db.bank_accounts.delete_one({"_id": ObjectId(account_id), "user_id": current_user["_id"]})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Account not found")
+    await db.transactions.delete_many({"account_id": account_id})
+    return {"message": "Account deleted"}
+
+# Scraping endpoints
+async def categorize_transaction(description: str) -> str:
+    try:
+        chat = LlmChat(
+            api_key=os.environ['EMERGENT_LLM_KEY'],
+            session_id=f"categorize-{uuid.uuid4()}",
+            system_message="You are a financial assistant. Categorize transaction descriptions into one of these categories ONLY: מזון, תחבורה, בידור, קניות, בריאות, חשבונות, שונות. Return only the category name, nothing else."
+        ).with_model("gemini", "gemini-3-flash-preview")
+        
+        user_message = UserMessage(text=f"Categorize this transaction: {description}")
+        response = await chat.send_message(user_message)
+        category = response.strip()
+        
+        valid_categories = ["מזון", "תחבורה", "בידור", "קניות", "בריאות", "חשבונות", "שונות"]
+        if category not in valid_categories:
+            category = "שונות"
+        
+        return category
+    except Exception as e:
+        logging.error(f"Categorization error: {e}")
+        return "שונות"
+
+async def scrape_account_data(account_id: str, company_id: str, username: str, password: str, user_id: str):
+    try:
+        result = subprocess.run(
+            ["node", "/app/israeli-scraper/scraper.js", company_id, username, password],
+            capture_output=True,
+            text=True,
+            timeout=180
+        )
+        
+        data = json.loads(result.stdout)
+        
+        if not data.get("success"):
+            return {"success": False, "error": data.get("errorMessage", "Scraping failed")}
+        
+        transaction_count = 0
+        for account in data.get("accounts", []):
+            for txn in account.get("txns", []):
+                category = await categorize_transaction(txn.get("description", ""))
+                
+                txn_doc = {
+                    "user_id": user_id,
+                    "account_id": account_id,
+                    "date": txn.get("date"),
+                    "processed_date": txn.get("processedDate"),
+                    "amount": float(txn.get("chargedAmount", 0)),
+                    "original_amount": float(txn.get("originalAmount", 0)),
+                    "currency": txn.get("originalCurrency", "ILS"),
+                    "description": txn.get("description", ""),
+                    "memo": txn.get("memo", ""),
+                    "category": category,
+                    "scraped_at": datetime.now(timezone.utc)
+                }
+                
+                await db.transactions.update_one(
+                    {
+                        "account_id": account_id,
+                        "date": txn.get("date"),
+                        "amount": txn_doc["amount"],
+                        "description": txn_doc["description"]
+                    },
+                    {"$set": txn_doc},
+                    upsert=True
+                )
+                transaction_count += 1
+        
+        return {"success": True, "transaction_count": transaction_count}
+    except subprocess.TimeoutExpired:
+        return {"success": False, "error": "Scraping timeout"}
+    except Exception as e:
+        logging.error(f"Scraping error: {e}")
+        return {"success": False, "error": str(e)}
+
+@api_router.post("/scrape/manual")
+async def manual_scrape(current_user: dict = Depends(get_current_user)):
+    accounts = await db.bank_accounts.find({"user_id": current_user["_id"]}).to_list(1000)
+    if not accounts:
+        raise HTTPException(status_code=404, detail="No accounts found")
+    
+    results = []
+    for account in accounts:
+        account_id = str(account["_id"])
+        password = decrypt_data(account["encrypted_password"])
+        result = await scrape_account_data(
+            account_id,
+            account["company_id"],
+            account["username"],
+            password,
+            current_user["_id"]
+        )
+        results.append({
+            "account_id": account_id,
+            "bank_name": account["bank_name"],
+            **result
+        })
+    
+    return {"results": results}
+
+@api_router.post("/scrape/account/{account_id}")
+async def scrape_single_account(account_id: str, current_user: dict = Depends(get_current_user)):
+    account = await db.bank_accounts.find_one({"_id": ObjectId(account_id), "user_id": current_user["_id"]})
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    
+    password = decrypt_data(account["encrypted_password"])
+    result = await scrape_account_data(
+        account_id,
+        account["company_id"],
+        account["username"],
+        password,
+        current_user["_id"]
+    )
+    
+    return result
+
+# Transactions endpoints
+@api_router.get("/transactions", response_model=List[TransactionResponse])
+async def get_transactions(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    category: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    query = {"user_id": current_user["_id"]}
+    
+    if start_date or end_date:
+        date_query = {}
+        if start_date:
+            date_query["$gte"] = start_date
+        if end_date:
+            date_query["$lte"] = end_date
+        query["date"] = date_query
+    
+    if category:
+        query["category"] = category
+    
+    transactions = await db.transactions.find(query, {"_id": 1, "date": 1, "description": 1, "amount": 1, "category": 1, "currency": 1, "account_id": 1}).sort("date", -1).to_list(1000)
+    
+    return [TransactionResponse(
+        id=str(txn["_id"]),
+        date=txn["date"],
+        description=txn["description"],
+        amount=txn["amount"],
+        category=txn["category"],
+        currency=txn["currency"],
+        account_id=txn["account_id"]
+    ) for txn in transactions]
+
+# Analytics endpoints
+@api_router.get("/analytics/summary", response_model=AnalyticsSummary)
+async def get_summary(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    query = {"user_id": current_user["_id"]}
+    
+    if start_date or end_date:
+        date_query = {}
+        if start_date:
+            date_query["$gte"] = start_date
+        if end_date:
+            date_query["$lte"] = end_date
+        query["date"] = date_query
+    
+    pipeline = [
+        {"$match": query},
+        {
+            "$group": {
+                "_id": "$category",
+                "total": {"$sum": "$amount"},
+                "count": {"$sum": 1}
+            }
+        }
+    ]
+    
+    results = await db.transactions.aggregate(pipeline).to_list(1000)
+    
+    total_spent = sum([abs(r["total"]) for r in results if r["total"] < 0])
+    transaction_count = sum([r["count"] for r in results])
+    
+    categories = [CategorySummary(
+        category=r["_id"],
+        total=abs(r["total"]) if r["total"] < 0 else 0,
+        count=r["count"]
+    ) for r in results if r["total"] < 0]
+    
+    return AnalyticsSummary(
+        total_spent=total_spent,
+        transaction_count=transaction_count,
+        categories=categories
+    )
+
+# Startup events
+@app.on_event("startup")
+async def startup_event():
+    # Create indexes
+    await db.users.create_index("email", unique=True)
+    await db.bank_accounts.create_index("user_id")
+    await db.transactions.create_index([("user_id", 1), ("date", -1)])
+    await db.transactions.create_index("account_id")
+    
+    # Seed admin
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@expense.com")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    existing = await db.users.find_one({"email": admin_email})
+    if existing is None:
+        hashed = hash_password(admin_password)
+        await db.users.insert_one({
+            "email": admin_email,
+            "password_hash": hashed,
+            "name": "Admin",
+            "role": "admin",
+            "created_at": datetime.now(timezone.utc)
+        })
+    elif not verify_password(admin_password, existing["password_hash"]):
+        await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_password)}})
+    
+    # Write test credentials
+    Path("/app/memory").mkdir(exist_ok=True)
+    with open("/app/memory/test_credentials.md", "w") as f:
+        f.write(f"# Test Credentials\n\n")
+        f.write(f"## Admin Account\n")
+        f.write(f"- Email: {admin_email}\n")
+        f.write(f"- Password: {admin_password}\n")
+        f.write(f"- Role: admin\n\n")
+        f.write(f"## API Endpoints\n")
+        f.write(f"- POST /api/auth/register\n")
+        f.write(f"- POST /api/auth/login\n")
+        f.write(f"- GET /api/auth/me\n")
+        f.write(f"- POST /api/auth/logout\n")
+    
+    # Start scheduler for weekly scraping
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(weekly_scrape, CronTrigger(day_of_week='sun', hour=2, minute=0))
+    scheduler.start()
+    app.state.scheduler = scheduler
+
+async def weekly_scrape():
+    users = await db.users.find({}).to_list(1000)
+    for user in users:
+        user_id = str(user["_id"])
+        accounts = await db.bank_accounts.find({"user_id": user_id}).to_list(1000)
+        for account in accounts:
+            try:
+                account_id = str(account["_id"])
+                password = decrypt_data(account["encrypted_password"])
+                await scrape_account_data(
+                    account_id,
+                    account["company_id"],
+                    account["username"],
+                    password,
+                    user_id
+                )
+            except Exception as e:
+                logging.error(f"Weekly scrape error for account {account_id}: {e}")
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    client.close()
+    if hasattr(app.state, 'scheduler'):
+        app.state.scheduler.shutdown()
+
+# Include the router
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=[os.environ.get('FRONTEND_URL', 'http://localhost:3000')],
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
