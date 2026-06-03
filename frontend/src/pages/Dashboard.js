@@ -327,11 +327,42 @@ export const Dashboard = () => {
               </p>
             </Card>
 
+            {/* Pie Chart */}
+            <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
+              <h3 className="text-xl font-medium mb-4">הוצאות לפי קטגוריה</h3>
+              {chartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={280}>
+                  <PieChart>
+                    <Pie
+                      data={chartData}
+                      cx="50%"
+                      cy="45%"
+                      labelLine={false}
+                      label={(entry) => `${entry.name}: ₪${entry.value.toFixed(0)}`}
+                      outerRadius={85}
+                      fill="#8884d8"
+                      dataKey="value"
+                    >
+                      {chartData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[entry.name] || '#999'} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value) => `₪${value.toFixed(2)}`} />
+                    <Legend verticalAlign="bottom" height={36} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[280px] flex items-center justify-center text-muted-foreground">
+                  אין נתונים לתצוגה
+                </div>
+              )}
+            </Card>
+
             {/* Monthly Comparison Bar Chart */}
             <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
               <h3 className="text-xl font-medium mb-4">הוצאות לפי חודש</h3>
               {monthlyData.length > 0 && monthlyData.some((m) => m.total > 0) ? (
-                <ResponsiveContainer width="100%" height={200}>
+                <ResponsiveContainer width="100%" height={280}>
                   <BarChart data={monthlyData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(40, 12%, 88%)" vertical={false} />
                     <XAxis
@@ -366,39 +397,8 @@ export const Dashboard = () => {
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-[200px] flex items-center justify-center text-muted-foreground text-sm">
+                <div className="h-[280px] flex items-center justify-center text-muted-foreground text-sm">
                   אין נתונים מספיקים להשוואה חודשית
-                </div>
-              )}
-            </Card>
-
-            {/* Pie Chart */}
-            <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
-              <h3 className="text-xl font-medium mb-4">הוצאות לפי קטגוריה</h3>
-              {chartData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={280}>
-                  <PieChart>
-                    <Pie
-                      data={chartData}
-                      cx="50%"
-                      cy="50%"
-                      labelLine={false}
-                      label={(entry) => `${entry.name}: ₪${entry.value.toFixed(0)}`}
-                      outerRadius={90}
-                      fill="#8884d8"
-                      dataKey="value"
-                    >
-                      {chartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[entry.name] || '#999'} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value) => `₪${value.toFixed(2)}`} />
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-[280px] flex items-center justify-center text-muted-foreground">
-                  אין נתונים לתצוגה
                 </div>
               )}
             </Card>
@@ -455,7 +455,9 @@ export const Dashboard = () => {
                         <div className="flex justify-between text-xs mt-1">
                           <span className="text-muted-foreground">{b.percentage.toFixed(0)}%</span>
                           {overspent && (
-                            <span className="font-medium text-destructive">חריגה!</span>
+                            <span className="font-medium text-destructive">
+                              חריגה: ₪{(b.current_spent - b.monthly_limit).toFixed(0)}
+                            </span>
                           )}
                           {warning && (
                             <span className="font-medium" style={{ color: 'hsl(33, 75%, 45%)' }}>
