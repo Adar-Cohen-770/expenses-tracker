@@ -14,7 +14,27 @@ import {
   SelectValue,
 } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import { CaretRight, Plus, Trash, LockKey, Bank as BankIcon, Sparkle } from '@phosphor-icons/react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
+import {
+  CaretRight,
+  Plus,
+  Trash,
+  LockKey,
+  Bank as BankIcon,
+  Sparkle,
+  CheckCircle,
+  XCircle,
+  PlugsConnected,
+} from '@phosphor-icons/react';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -37,6 +57,8 @@ export const Accounts = () => {
   const navigate = useNavigate();
   const [accounts, setAccounts] = useState([]);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [deleteAccountId, setDeleteAccountId] = useState(null);
+  const [verifyingId, setVerifyingId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     bank_name: '',
@@ -65,10 +87,14 @@ export const Accounts = () => {
     setLoading(true);
 
     try {
-      await axios.post(`${API}/accounts`, formData, { withCredentials: true });
+      const { data } = await axios.post(`${API}/accounts`, formData, { withCredentials: true });
       setShowAddDialog(false);
       setFormData({ bank_name: '', company_id: '', username: '', password: '' });
       await loadAccounts();
+
+      // Auto-verify connection after adding
+      toast.success('חשבון נוסף בהצלחה. מאמת חיבור...');
+      verifyConnection(data.id, true);
     } catch (error) {
       setError(error.response?.data?.detail || error.message);
     } finally {
@@ -76,14 +102,37 @@ export const Accounts = () => {
     }
   };
 
-  const handleDeleteAccount = async (accountId) => {
-    if (!window.confirm('האם אתה בטוח שברצונך למחוק חשבון זה?')) return;
-
+  const verifyConnection = async (accountId, isAutoVerify = false) => {
+    setVerifyingId(accountId);
+    const verifyToast = toast.loading('מתחבר לבנק... זה עשוי לקחת עד 3 דקות');
     try {
-      await axios.delete(`${API}/accounts/${accountId}`, { withCredentials: true });
+      const { data } = await axios.post(`${API}/accounts/${accountId}/verify`, {}, { withCredentials: true });
+      toast.dismiss(verifyToast);
+      if (data.success) {
+        toast.success(data.message || 'חיבור תקין!', { duration: 8000 });
+      } else {
+        toast.error(`חיבור נכשל: ${data.message}`, { duration: 15000 });
+        if (isAutoVerify) {
+          toast.error('שקול למחוק את החשבון ולנסות שוב עם פרטים נכונים', { duration: 12000 });
+        }
+      }
+    } catch (error) {
+      toast.dismiss(verifyToast);
+      toast.error('שגיאה: ' + (error.response?.data?.detail || error.message));
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteAccountId) return;
+    try {
+      await axios.delete(`${API}/accounts/${deleteAccountId}`, { withCredentials: true });
+      toast.success('החשבון נמחק בהצלחה');
+      setDeleteAccountId(null);
       await loadAccounts();
     } catch (error) {
-      alert('שגיאה במחיקת חשבון: ' + (error.response?.data?.detail || error.message));
+      toast.error('שגיאה במחיקה: ' + (error.response?.data?.detail || error.message));
     }
   };
 
@@ -107,7 +156,6 @@ export const Accounts = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="sticky top-0 z-50 backdrop-blur-md bg-background/80 border-b border-border">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -135,7 +183,7 @@ export const Accounts = () => {
           <div className="flex-1">
             <h3 className="font-medium mb-1">מפחד להוסיף נתונים אמיתיים?</h3>
             <p className="text-sm text-muted-foreground mb-3">
-              צור חשבון דמו עם 60 עסקאות מדומות לדוגמה כדי לראות איך המערכת עובדת. ללא צורך בפרטי בנק אמיתיים.
+              צור חשבון דמו עם 60 עסקאות מדומות לדוגמה כדי לראות איך המערכת עובדת.
             </p>
             <Button
               variant="outline"
@@ -155,7 +203,7 @@ export const Accounts = () => {
           <div>
             <h3 className="font-medium mb-1">אבטחה והצפנה</h3>
             <p className="text-sm text-muted-foreground">
-              כל פרטי ההתחברות שלך מוצפנים באופן מאובטח ומאוחסנים במאגר הנתונים. אנחנו לא משתפים אותם עם צד שלישי.
+              כל פרטי ההתחברות שלך מוצפנים באופן מאובטח. אנחנו לא משתפים אותם עם צד שלישי.
             </p>
           </div>
         </div>
@@ -191,7 +239,10 @@ export const Accounts = () => {
                       <div className="flex items-center gap-2">
                         <h3 className="font-medium">{account.bank_name}</h3>
                         {account.is_demo && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-accent/20 text-accent font-medium" data-testid={`demo-badge-${account.id}`}>
+                          <span
+                            className="text-xs px-2 py-0.5 rounded-full bg-accent/20 text-accent font-medium"
+                            data-testid={`demo-badge-${account.id}`}
+                          >
                             דמו
                           </span>
                         )}
@@ -199,17 +250,36 @@ export const Accounts = () => {
                       <p className="text-sm text-muted-foreground">{account.username}</p>
                     </div>
                   </div>
+                </div>
+
+                <div className="text-xs text-muted-foreground mb-4">
+                  נוסף בתאריך: {new Date(account.created_at).toLocaleDateString('he-IL')}
+                </div>
+
+                <div className="flex gap-2">
+                  {!account.is_demo && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => verifyConnection(account.id)}
+                      disabled={verifyingId === account.id}
+                      data-testid={`verify-account-${account.id}`}
+                      className="flex-1"
+                    >
+                      <PlugsConnected size={16} className="mr-1" />
+                      {verifyingId === account.id ? 'בודק...' : 'בדוק חיבור'}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => handleDeleteAccount(account.id)}
+                    onClick={() => setDeleteAccountId(account.id)}
                     data-testid={`delete-account-${account.id}`}
+                    className="text-destructive hover:bg-destructive/10"
                   >
-                    <Trash size={18} className="text-destructive" />
+                    <Trash size={16} className="mr-1" />
+                    מחק
                   </Button>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  נוסף בתאריך: {new Date(account.created_at).toLocaleDateString('he-IL')}
                 </div>
               </Card>
             ))}
@@ -277,12 +347,15 @@ export const Accounts = () => {
                 />
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                הסיסמה מוצפנת באופן מאובטח
+                לאחר הוספה - נבדוק את החיבור אוטומטית
               </p>
             </div>
 
             {error && (
-              <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-md" data-testid="add-account-error">
+              <div
+                className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
+                data-testid="add-account-error"
+              >
                 {error}
               </div>
             )}
@@ -303,6 +376,28 @@ export const Accounts = () => {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation AlertDialog */}
+      <AlertDialog open={!!deleteAccountId} onOpenChange={(open) => !open && setDeleteAccountId(null)}>
+        <AlertDialogContent data-testid="delete-confirm-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>מחיקת חשבון</AlertDialogTitle>
+            <AlertDialogDescription>
+              האם אתה בטוח שברצונך למחוק חשבון זה? כל העסקאות שלו ימחקו לצמיתות.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="delete-cancel-button">ביטול</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteConfirm}
+              data-testid="delete-confirm-button"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              מחק חשבון
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

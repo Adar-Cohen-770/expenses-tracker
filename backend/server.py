@@ -473,6 +473,36 @@ async def get_accounts(current_user: dict = Depends(get_current_user)):
         is_demo=acc.get("is_demo", False)
     ) for acc in accounts]
 
+@api_router.post("/accounts/{account_id}/verify")
+async def verify_account_connection(account_id: str, current_user: dict = Depends(get_current_user)):
+    """Quick check if scraper can login to the bank with stored credentials"""
+    try:
+        obj_id = ObjectId(account_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid account id")
+    
+    account = await db.bank_accounts.find_one({"_id": obj_id, "user_id": current_user["_id"]})
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    
+    if account.get("is_demo"):
+        return {"success": True, "message": "חשבון דמו - תמיד תקין"}
+    
+    password = decrypt_data(account["encrypted_password"])
+    # Use scrape_account_data as a verification - if it returns success, connection works
+    result = await scrape_account_data(
+        account_id,
+        account["company_id"],
+        account["username"],
+        password,
+        current_user["_id"]
+    )
+    
+    if result.get("success"):
+        return {"success": True, "message": f"חיבור תקין - נסרקו {result.get('transaction_count', 0)} עסקאות"}
+    else:
+        return {"success": False, "message": result.get("error", "שגיאה לא ידועה")}
+
 @api_router.delete("/accounts/{account_id}")
 async def delete_account(account_id: str, current_user: dict = Depends(get_current_user)):
     try:
@@ -706,14 +736,14 @@ async def manual_scrape(current_user: dict = Depends(get_current_user)):
     for account in accounts:
         account_id = str(account["_id"])
         if account.get("is_demo"):
-            # Demo account - just add a few new transactions
-            count = await create_demo_transactions(account_id, current_user["_id"], count=random.randint(3, 8))
+            # Demo account - no need to scrape, data is already there
             results.append({
                 "account_id": account_id,
                 "bank_name": account["bank_name"],
                 "success": True,
-                "transaction_count": count,
-                "is_demo": True
+                "transaction_count": 0,
+                "is_demo": True,
+                "message": "חשבון דמו - אין צורך בסריקה"
             })
             continue
         

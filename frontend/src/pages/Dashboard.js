@@ -25,13 +25,13 @@ import { format } from 'date-fns';
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const COLORS = {
-  'מזון': 'hsl(155, 16%, 35%)',
-  'תחבורה': 'hsl(14, 63%, 57%)',
-  'בידור': 'hsl(33, 63%, 60%)',
-  'קניות': 'hsl(203, 11%, 50%)',
-  'בריאות': 'hsl(153, 28%, 14%)',
-  'חשבונות': 'hsl(43, 19%, 90%)',
-  'שונות': 'hsl(220, 9%, 46%)',
+  'מזון': 'hsl(155, 35%, 38%)',     // sage green
+  'תחבורה': 'hsl(14, 63%, 57%)',    // terracotta
+  'בידור': 'hsl(33, 75%, 55%)',     // warm amber
+  'קניות': 'hsl(220, 35%, 50%)',    // steel blue
+  'בריאות': 'hsl(165, 50%, 30%)',   // deep teal
+  'חשבונות': 'hsl(340, 45%, 50%)',  // wine red - bold and distinct
+  'שונות': 'hsl(45, 8%, 55%)',      // warm gray
 };
 
 export const Dashboard = () => {
