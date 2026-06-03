@@ -862,6 +862,38 @@ async def get_summary(
         categories=categories
     )
 
+@api_router.get("/analytics/monthly")
+async def get_monthly_summary(current_user: dict = Depends(get_current_user)):
+    """Return monthly spending totals for the last 12 months"""
+    pipeline = [
+        {"$match": {"user_id": current_user["_id"], "amount": {"$lt": 0}}},
+        {
+            "$group": {
+                "_id": {"$substr": ["$date", 0, 7]},  # YYYY-MM
+                "total": {"$sum": "$amount"},
+                "count": {"$sum": 1}
+            }
+        },
+        {"$sort": {"_id": 1}}
+    ]
+    
+    results = await db.transactions.aggregate(pipeline).to_list(1000)
+    
+    # Get last 12 months
+    now = datetime.now(timezone.utc)
+    months = []
+    for i in range(11, -1, -1):
+        month_date = now - timedelta(days=i * 30)
+        month_key = month_date.strftime("%Y-%m")
+        match = next((r for r in results if r["_id"] == month_key), None)
+        months.append({
+            "month": month_key,
+            "total": abs(match["total"]) if match else 0,
+            "count": match["count"] if match else 0
+        })
+    
+    return {"months": months}
+
 # Startup events
 @app.on_event("startup")
 async def startup_event():

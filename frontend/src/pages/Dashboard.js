@@ -4,10 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
 import { toast } from 'sonner';
 import {
   Wallet,
@@ -20,7 +21,8 @@ import {
   ArrowsClockwise,
   Gear,
 } from '@phosphor-icons/react';
-import { format } from 'date-fns';
+import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns';
+import { he } from 'date-fns/locale';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -40,21 +42,52 @@ export const Dashboard = () => {
   const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [dateRange, setDateRange] = useState({ from: null, to: null });
+  const [selectedMonth, setSelectedMonth] = useState(null);
+  const [filterMode, setFilterMode] = useState('range'); // 'range' | 'month' | 'all'
+  const [monthlyData, setMonthlyData] = useState([]);
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [loading, setLoading] = useState(false);
   const [scraping, setScraping] = useState(false);
 
   useEffect(() => {
     loadData();
+    loadMonthly();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateRange]);
+  }, [dateRange, selectedMonth, filterMode]);
+
+  const loadMonthly = async () => {
+    try {
+      const { data } = await axios.get(`${API}/analytics/monthly`, { withCredentials: true });
+      const monthsWithData = (data.months || []).map((m) => ({
+        ...m,
+        label: format(parseISO(m.month + '-01'), 'MMM yy', { locale: he }),
+      }));
+      setMonthlyData(monthsWithData);
+    } catch (error) {
+      console.error('Error loading monthly data:', error);
+    }
+  };
+
+  const getActiveDateParams = () => {
+    if (filterMode === 'month' && selectedMonth) {
+      return {
+        start_date: format(startOfMonth(selectedMonth), 'yyyy-MM-dd'),
+        end_date: format(endOfMonth(selectedMonth), 'yyyy-MM-dd'),
+      };
+    }
+    if (filterMode === 'range') {
+      const params = {};
+      if (dateRange.from) params.start_date = format(dateRange.from, 'yyyy-MM-dd');
+      if (dateRange.to) params.end_date = format(dateRange.to, 'yyyy-MM-dd');
+      return params;
+    }
+    return {};
+  };
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const params = {};
-      if (dateRange.from) params.start_date = format(dateRange.from, 'yyyy-MM-dd');
-      if (dateRange.to) params.end_date = format(dateRange.to, 'yyyy-MM-dd');
+      const params = getActiveDateParams();
 
       const [summaryRes, transactionsRes] = await Promise.all([
         axios.get(`${API}/analytics/summary`, { params, withCredentials: true }),
@@ -68,6 +101,32 @@ export const Dashboard = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDateRangeSelect = (range) => {
+    // Handle clicking same date - treat as single day selection (from = to)
+    if (range?.from && !range?.to) {
+      setDateRange({ from: range.from, to: range.from });
+    } else if (range) {
+      setDateRange(range);
+    } else {
+      setDateRange({ from: null, to: null });
+    }
+  };
+
+  const filterLabel = () => {
+    if (filterMode === 'all') return 'כל הזמן';
+    if (filterMode === 'month' && selectedMonth) {
+      return format(selectedMonth, 'MMMM yyyy', { locale: he });
+    }
+    if (filterMode === 'range') {
+      if (!dateRange.from) return 'בחר טווח';
+      if (!dateRange.to || dateRange.from.getTime() === dateRange.to.getTime()) {
+        return format(dateRange.from, 'dd/MM/yyyy');
+      }
+      return `${format(dateRange.from, 'dd/MM/yyyy')} - ${format(dateRange.to, 'dd/MM/yyyy')}`;
+    }
+    return 'בחר תאריך';
   };
 
   const handleManualScrape = async () => {
@@ -143,25 +202,55 @@ export const Dashboard = () => {
 
       <main className="max-w-7xl mx-auto px-6 py-8">
         {/* Controls */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" data-testid="date-range-picker">
                 <CalendarDots size={20} className="mr-2" />
-                {dateRange.from
-                  ? dateRange.to
-                    ? `${format(dateRange.from, 'dd/MM/yyyy')} - ${format(dateRange.to, 'dd/MM/yyyy')}`
-                    : format(dateRange.from, 'dd/MM/yyyy')
-                  : 'בחר טווח תאריכים'}
+                {filterLabel()}
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="range"
-                selected={dateRange}
-                onSelect={setDateRange}
-                numberOfMonths={2}
-              />
+              <Tabs value={filterMode} onValueChange={setFilterMode} className="w-full">
+                <TabsList className="grid w-full grid-cols-3 rounded-none">
+                  <TabsTrigger value="range" data-testid="filter-tab-range">טווח</TabsTrigger>
+                  <TabsTrigger value="month" data-testid="filter-tab-month">חודש</TabsTrigger>
+                  <TabsTrigger value="all" data-testid="filter-tab-all">הכל</TabsTrigger>
+                </TabsList>
+                <TabsContent value="range" className="m-0">
+                  <Calendar
+                    mode="range"
+                    selected={dateRange}
+                    onSelect={handleDateRangeSelect}
+                    numberOfMonths={2}
+                  />
+                </TabsContent>
+                <TabsContent value="month" className="m-0 p-4">
+                  <div className="grid grid-cols-3 gap-2 max-w-xs">
+                    {Array.from({ length: 12 }, (_, i) => {
+                      const monthDate = subMonths(new Date(), i);
+                      const isSelected =
+                        selectedMonth &&
+                        format(selectedMonth, 'yyyy-MM') === format(monthDate, 'yyyy-MM');
+                      return (
+                        <Button
+                          key={i}
+                          variant={isSelected ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => setSelectedMonth(monthDate)}
+                          data-testid={`month-button-${i}`}
+                          className="text-xs"
+                        >
+                          {format(monthDate, 'MMM yy', { locale: he })}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </TabsContent>
+                <TabsContent value="all" className="m-0 p-6 text-center text-sm text-muted-foreground">
+                  מציג נתונים מכל הזמן
+                </TabsContent>
+              </Tabs>
             </PopoverContent>
           </Popover>
 
@@ -194,6 +283,51 @@ export const Dashboard = () => {
               <p className="text-3xl font-light" data-testid="transaction-count">
                 {summary?.transaction_count || 0}
               </p>
+            </Card>
+
+            {/* Monthly Comparison Bar Chart */}
+            <Card className="col-span-1 md:col-span-2 p-6 border border-border rounded-md">
+              <h3 className="text-xl font-medium mb-4">הוצאות לפי חודש</h3>
+              {monthlyData.length > 0 && monthlyData.some((m) => m.total > 0) ? (
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={monthlyData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(40, 12%, 88%)" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: 'hsl(220, 9%, 46%)' }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: 'hsl(220, 9%, 46%)' }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(value) =>
+                        value >= 1000 ? `${(value / 1000).toFixed(0)}K` : value
+                      }
+                    />
+                    <Tooltip
+                      formatter={(value) => [`₪${value.toFixed(2)}`, 'סך הוצאות']}
+                      labelFormatter={(label) => `חודש: ${label}`}
+                      contentStyle={{
+                        backgroundColor: 'hsl(40, 14%, 97%)',
+                        border: '1px solid hsl(40, 12%, 88%)',
+                        borderRadius: '6px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="total"
+                      fill="hsl(155, 35%, 38%)"
+                      radius={[4, 4, 0, 0]}
+                      data-testid="monthly-bar-chart"
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[200px] flex items-center justify-center text-muted-foreground text-sm">
+                  אין נתונים מספיקים להשוואה חודשית
+                </div>
+              )}
             </Card>
 
             {/* Pie Chart */}
