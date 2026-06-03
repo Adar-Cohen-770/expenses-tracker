@@ -17,6 +17,7 @@ import {
   SignOut,
   Bank,
   ArrowsClockwise,
+  Gear,
 } from '@phosphor-icons/react';
 import { format } from 'date-fns';
 
@@ -105,6 +106,15 @@ export const Dashboard = () => {
             >
               <Bank size={18} className="mr-2" />
               ניהול חשבונות
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate('/settings')}
+              data-testid="settings-button"
+            >
+              <Gear size={18} className="mr-2" />
+              הגדרות
             </Button>
             <Button variant="ghost" size="sm" onClick={logout} data-testid="logout-button">
               <SignOut size={18} />

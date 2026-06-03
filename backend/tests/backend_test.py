@@ -72,7 +72,8 @@ class TestAuth:
         assert "refresh_token" in r.cookies, "refresh_token cookie not set"
 
     def test_register_duplicate_email_rejected(self, user_a):
-        r = requests.post(f"{API}/auth/register", json={"email": user_a["email"], "password": "x", "name": "x"}, timeout=20)
+        # Use a valid-length password so we hit the duplicate-email branch (not Pydantic 422)
+        r = requests.post(f"{API}/auth/register", json={"email": user_a["email"], "password": "Passw0rd!", "name": "x"}, timeout=20)
         assert r.status_code == 400
 
     def test_register_invalid_email(self):
@@ -84,8 +85,10 @@ class TestAuth:
         r = s.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=20)
         assert r.status_code == 200, r.text
         data = r.json()
-        assert data["email"] == ADMIN_EMAIL
-        assert data["role"] == "admin"
+        # Phase 2: login response is now {requires_otp, user, message}
+        assert data["requires_otp"] is False
+        assert data["user"]["email"] == ADMIN_EMAIL
+        assert data["user"]["role"] == "admin"
         assert s.cookies.get("access_token")
 
     def test_login_invalid_credentials(self):

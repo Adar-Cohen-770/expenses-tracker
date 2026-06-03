@@ -18,6 +18,12 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // CRITICAL: If returning from OAuth callback, skip the /me check.
+    // AuthCallback will exchange the session_id and establish the session first.
+    if (window.location.hash?.includes('session_id=')) {
+      setLoading(false);
+      return;
+    }
     checkAuth();
   }, []);
 
@@ -38,8 +44,25 @@ export const AuthProvider = ({ children }) => {
       { email, password },
       { withCredentials: true }
     );
+    if (data.requires_otp) {
+      return { requires_otp: true, email };
+    }
+    setUser(data.user);
+    return { requires_otp: false, user: data.user };
+  };
+
+  const verifyOtp = async (email, otp) => {
+    const { data } = await axios.post(
+      `${API}/auth/verify-otp`,
+      { email, otp },
+      { withCredentials: true }
+    );
     setUser(data);
     return data;
+  };
+
+  const resendOtp = async (email) => {
+    await axios.post(`${API}/auth/resend-otp`, { email });
   };
 
   const register = async (email, password, name) => {
@@ -52,13 +75,63 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  const googleSignIn = (redirectPath = '/dashboard') => {
+    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+    const redirectUrl = window.location.origin + redirectPath;
+    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+  };
+
+  const exchangeGoogleSession = async (sessionId) => {
+    const { data } = await axios.post(
+      `${API}/auth/google/session`,
+      { session_id: sessionId },
+      { withCredentials: true }
+    );
+    setUser(data);
+    return data;
+  };
+
   const logout = async () => {
     await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
     setUser(false);
   };
 
+  const enable2FA = async (password) => {
+    const { data } = await axios.post(
+      `${API}/auth/2fa/enable`,
+      { password },
+      { withCredentials: true }
+    );
+    setUser((prev) => ({ ...prev, two_fa_enabled: true }));
+    return data;
+  };
+
+  const disable2FA = async (password) => {
+    const { data } = await axios.post(
+      `${API}/auth/2fa/disable`,
+      { password },
+      { withCredentials: true }
+    );
+    setUser((prev) => ({ ...prev, two_fa_enabled: false }));
+    return data;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        verifyOtp,
+        resendOtp,
+        register,
+        googleSignIn,
+        exchangeGoogleSession,
+        logout,
+        enable2FA,
+        disable2FA,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

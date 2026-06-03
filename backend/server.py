@@ -25,6 +25,10 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 import asyncio
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+import resend
+import secrets
+import random
+import httpx
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
@@ -38,6 +42,10 @@ cipher = Fernet(ENCRYPTION_KEY)
 # JWT config
 JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALGORITHM = "HS256"
+
+# Resend config
+resend.api_key = os.environ['RESEND_API_KEY']
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
 
 # Create the main app
 app = FastAPI()
@@ -112,6 +120,23 @@ class UserResponse(BaseModel):
     email: str
     name: str
     role: str = "user"
+    two_fa_enabled: bool = False
+    auth_provider: str = "local"
+
+class OTPVerify(BaseModel):
+    email: EmailStr
+    otp: str
+
+class LoginResponse(BaseModel):
+    requires_otp: bool = False
+    user: Optional[UserResponse] = None
+    message: str = ""
+
+class GoogleSessionRequest(BaseModel):
+    session_id: str
+
+class Toggle2FARequest(BaseModel):
+    password: str
 
 class BankAccountCreate(BaseModel):
     bank_name: str
@@ -146,6 +171,42 @@ class AnalyticsSummary(BaseModel):
     transaction_count: int
     categories: List[CategorySummary]
 
+# Helper to set auth cookies
+def set_auth_cookies(response: Response, user_id: str, email: str):
+    access_token = create_access_token(user_id, email)
+    refresh_token = create_refresh_token(user_id)
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=True, samesite="none", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=True, samesite="none", max_age=604800, path="/")
+
+# Email OTP helpers
+def generate_otp() -> str:
+    return f"{random.randint(0, 999999):06d}"
+
+async def send_otp_email(email: str, otp: str, name: str = ""):
+    html_content = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <h2 style="color: #5a7a6e;">קוד אימות</h2>
+        <p>שלום {name},</p>
+        <p>קוד האימות שלך לכניסה למערכת מעקב ההוצאות הוא:</p>
+        <div style="background: #f5f5f0; padding: 20px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #5a7a6e; border-radius: 8px; margin: 20px 0;">
+            {otp}
+        </div>
+        <p style="color: #888;">הקוד תקף ל-10 דקות. אם לא ביקשת קוד זה, התעלם מהודעה זו.</p>
+    </div>
+    """
+    params = {
+        "from": SENDER_EMAIL,
+        "to": [email],
+        "subject": f"קוד אימות: {otp}",
+        "html": html_content,
+    }
+    try:
+        await asyncio.to_thread(resend.Emails.send, params)
+        return True
+    except Exception as e:
+        logging.error(f"Failed to send OTP email: {e}")
+        return False
+
 # Auth endpoints
 @api_router.post("/auth/register", response_model=UserResponse)
 async def register(user: UserRegister, response: Response):
@@ -160,34 +221,205 @@ async def register(user: UserRegister, response: Response):
         "password_hash": hashed,
         "name": user.name,
         "role": "user",
+        "two_fa_enabled": False,
+        "auth_provider": "local",
         "created_at": datetime.now(timezone.utc)
     }
     result = await db.users.insert_one(user_doc)
     user_id = str(result.inserted_id)
     
-    access_token = create_access_token(user_id, email)
-    refresh_token = create_refresh_token(user_id)
+    set_auth_cookies(response, user_id, email)
     
-    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
-    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
-    
-    return UserResponse(id=user_id, email=email, name=user.name, role="user")
+    return UserResponse(id=user_id, email=email, name=user.name, role="user", two_fa_enabled=False, auth_provider="local")
 
-@api_router.post("/auth/login", response_model=UserResponse)
+@api_router.post("/auth/login", response_model=LoginResponse)
 async def login(credentials: UserLogin, response: Response):
     email = credentials.email.lower()
     user = await db.users.find_one({"email": email})
-    if not user or not verify_password(credentials.password, user["password_hash"]):
+    if not user or not user.get("password_hash") or not verify_password(credentials.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     user_id = str(user["_id"])
-    access_token = create_access_token(user_id, email)
-    refresh_token = create_refresh_token(user_id)
     
-    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
-    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    # Check if 2FA enabled
+    if user.get("two_fa_enabled"):
+        otp = generate_otp()
+        otp_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+        
+        await db.otp_codes.update_one(
+            {"email": email},
+            {"$set": {
+                "email": email,
+                "otp": otp,
+                "expires_at": otp_expires,
+                "created_at": datetime.now(timezone.utc)
+            }},
+            upsert=True
+        )
+        
+        await send_otp_email(email, otp, user["name"])
+        
+        return LoginResponse(
+            requires_otp=True,
+            message="OTP sent to your email"
+        )
     
-    return UserResponse(id=user_id, email=email, name=user["name"], role=user.get("role", "user"))
+    set_auth_cookies(response, user_id, email)
+    
+    return LoginResponse(
+        requires_otp=False,
+        user=UserResponse(
+            id=user_id,
+            email=email,
+            name=user["name"],
+            role=user.get("role", "user"),
+            two_fa_enabled=user.get("two_fa_enabled", False),
+            auth_provider=user.get("auth_provider", "local")
+        )
+    )
+
+@api_router.post("/auth/verify-otp", response_model=UserResponse)
+async def verify_otp(data: OTPVerify, response: Response):
+    email = data.email.lower()
+    otp_doc = await db.otp_codes.find_one({"email": email})
+    
+    if not otp_doc:
+        raise HTTPException(status_code=400, detail="No OTP found. Please login again.")
+    
+    expires_at = otp_doc["expires_at"]
+    if isinstance(expires_at, str):
+        expires_at = datetime.fromisoformat(expires_at)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    
+    if expires_at < datetime.now(timezone.utc):
+        await db.otp_codes.delete_one({"email": email})
+        raise HTTPException(status_code=400, detail="OTP expired")
+    
+    if otp_doc["otp"] != data.otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+    
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    await db.otp_codes.delete_one({"email": email})
+    
+    user_id = str(user["_id"])
+    set_auth_cookies(response, user_id, email)
+    
+    return UserResponse(
+        id=user_id,
+        email=email,
+        name=user["name"],
+        role=user.get("role", "user"),
+        two_fa_enabled=user.get("two_fa_enabled", False),
+        auth_provider=user.get("auth_provider", "local")
+    )
+
+@api_router.post("/auth/resend-otp")
+async def resend_otp(data: dict):
+    email = data.get("email", "").lower()
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    otp = generate_otp()
+    otp_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    
+    await db.otp_codes.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "otp": otp,
+            "expires_at": otp_expires,
+            "created_at": datetime.now(timezone.utc)
+        }},
+        upsert=True
+    )
+    
+    await send_otp_email(email, otp, user["name"])
+    return {"message": "OTP resent"}
+
+@api_router.post("/auth/google/session", response_model=UserResponse)
+async def google_session(data: GoogleSessionRequest, response: Response):
+    """Exchange Emergent OAuth session_id for our JWT auth cookies"""
+    try:
+        async with httpx.AsyncClient() as client:
+            res = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": data.session_id},
+                timeout=10
+            )
+            if res.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid session")
+            session_data = res.json()
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=500, detail=f"Auth provider error: {e}")
+    
+    email = session_data["email"].lower()
+    name = session_data.get("name", email.split("@")[0])
+    
+    user = await db.users.find_one({"email": email})
+    if user:
+        user_id = str(user["_id"])
+        # Update name if missing
+        if not user.get("name"):
+            await db.users.update_one({"_id": user["_id"]}, {"$set": {"name": name}})
+    else:
+        # Create new user with Google auth
+        user_doc = {
+            "email": email,
+            "name": name,
+            "role": "user",
+            "auth_provider": "google",
+            "picture": session_data.get("picture"),
+            "two_fa_enabled": False,
+            "created_at": datetime.now(timezone.utc)
+        }
+        result = await db.users.insert_one(user_doc)
+        user_id = str(result.inserted_id)
+        user = user_doc
+    
+    set_auth_cookies(response, user_id, email)
+    
+    return UserResponse(
+        id=user_id,
+        email=email,
+        name=name,
+        role=user.get("role", "user"),
+        two_fa_enabled=user.get("two_fa_enabled", False),
+        auth_provider=user.get("auth_provider", "google")
+    )
+
+@api_router.post("/auth/2fa/enable")
+async def enable_2fa(data: Toggle2FARequest, current_user: dict = Depends(get_current_user)):
+    user = await db.users.find_one({"_id": ObjectId(current_user["_id"])})
+    if user.get("auth_provider") == "google":
+        # Google users don't have a password
+        pass
+    elif not user.get("password_hash") or not verify_password(data.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    
+    await db.users.update_one(
+        {"_id": ObjectId(current_user["_id"])},
+        {"$set": {"two_fa_enabled": True}}
+    )
+    return {"message": "2FA enabled", "two_fa_enabled": True}
+
+@api_router.post("/auth/2fa/disable")
+async def disable_2fa(data: Toggle2FARequest, current_user: dict = Depends(get_current_user)):
+    user = await db.users.find_one({"_id": ObjectId(current_user["_id"])})
+    if user.get("auth_provider") == "google":
+        pass
+    elif not user.get("password_hash") or not verify_password(data.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    
+    await db.users.update_one(
+        {"_id": ObjectId(current_user["_id"])},
+        {"$set": {"two_fa_enabled": False}}
+    )
+    return {"message": "2FA disabled", "two_fa_enabled": False}
 
 @api_router.post("/auth/logout")
 async def logout(response: Response, current_user: dict = Depends(get_current_user)):
@@ -197,7 +429,14 @@ async def logout(response: Response, current_user: dict = Depends(get_current_us
 
 @api_router.get("/auth/me", response_model=UserResponse)
 async def get_me(current_user: dict = Depends(get_current_user)):
-    return UserResponse(id=current_user["_id"], email=current_user["email"], name=current_user["name"], role=current_user.get("role", "user"))
+    return UserResponse(
+        id=current_user["_id"],
+        email=current_user["email"],
+        name=current_user["name"],
+        role=current_user.get("role", "user"),
+        two_fa_enabled=current_user.get("two_fa_enabled", False),
+        auth_provider=current_user.get("auth_provider", "local")
+    )
 
 # Bank Accounts endpoints
 @api_router.post("/accounts", response_model=BankAccountResponse)
@@ -449,6 +688,8 @@ async def startup_event():
     await db.bank_accounts.create_index("user_id")
     await db.transactions.create_index([("user_id", 1), ("date", -1)])
     await db.transactions.create_index("account_id")
+    await db.otp_codes.create_index("expires_at", expireAfterSeconds=0)
+    await db.otp_codes.create_index("email", unique=True)
     
     # Seed admin
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@expense.com")

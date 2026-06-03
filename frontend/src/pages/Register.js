@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { UserCirclePlus } from '@phosphor-icons/react';
+import { UserCirclePlus, GoogleLogo } from '@phosphor-icons/react';
 
 function formatApiErrorDetail(detail) {
   if (detail == null) return 'משהו השתבש. אנא נסה שנית.';
@@ -24,7 +24,7 @@ export const Register = () => {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { register } = useAuth();
+  const { register, googleSignIn } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -40,6 +40,11 @@ export const Register = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+  const handleGoogleSignIn = () => {
+    googleSignIn('/dashboard');
   };
 
   return (
@@ -59,7 +64,27 @@ export const Register = () => {
             <p className="mt-2 text-base text-muted-foreground">התחל לעקוב אחר ההוצאות שלך</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full h-11"
+            onClick={handleGoogleSignIn}
+            data-testid="google-signup-button"
+          >
+            <GoogleLogo size={20} className="mr-2" weight="bold" />
+            הירשם עם Google
+          </Button>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-border" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">או הירשם עם אימייל</span>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-4">
               <div>
                 <Label htmlFor="name" data-testid="register-name-label">
@@ -100,13 +125,18 @@ export const Register = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  minLength={6}
                   className="mt-1"
                 />
+                <p className="text-xs text-muted-foreground mt-1">לפחות 6 תווים</p>
               </div>
             </div>
 
             {error && (
-              <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-md" data-testid="register-error-message">
+              <div
+                className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
+                data-testid="register-error-message"
+              >
                 {error}
               </div>
             )}

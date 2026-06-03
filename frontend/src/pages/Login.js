@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { LockKey } from '@phosphor-icons/react';
+import { LockKey, GoogleLogo } from '@phosphor-icons/react';
 
 function formatApiErrorDetail(detail) {
   if (detail == null) return 'משהו השתבש. אנא נסה שנית.';
@@ -23,7 +23,7 @@ export const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, googleSignIn } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -32,13 +32,22 @@ export const Login = () => {
     setLoading(true);
 
     try {
-      await login(email, password);
-      navigate('/dashboard');
+      const result = await login(email, password);
+      if (result.requires_otp) {
+        navigate('/verify-otp', { state: { email: result.email } });
+      } else {
+        navigate('/dashboard');
+      }
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail) || e.message);
     } finally {
       setLoading(false);
     }
+  };
+
+  // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+  const handleGoogleSignIn = () => {
+    googleSignIn('/dashboard');
   };
 
   return (
@@ -58,7 +67,28 @@ export const Login = () => {
             <p className="mt-2 text-base text-muted-foreground">ברוכים השבים למעקב ההוצאות שלכם</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+          {/* Google Sign In */}
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full h-11"
+            onClick={handleGoogleSignIn}
+            data-testid="google-signin-button"
+          >
+            <GoogleLogo size={20} className="mr-2" weight="bold" />
+            התחבר עם Google
+          </Button>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-border" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">או המשך עם אימייל</span>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-4">
               <div>
                 <Label htmlFor="email" data-testid="login-email-label">
@@ -91,7 +121,10 @@ export const Login = () => {
             </div>
 
             {error && (
-              <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-md" data-testid="login-error-message">
+              <div
+                className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
+                data-testid="login-error-message"
+              >
                 {error}
               </div>
             )}
