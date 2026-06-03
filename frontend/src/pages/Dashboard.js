@@ -305,7 +305,7 @@ export const Dashboard = () => {
         {loading ? (
           <div className="text-center py-12">טוען נתונים...</div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {/* Summary Cards */}
             <Card className="p-6 border border-border rounded-md hover:-translate-y-1 hover:shadow-sm transition-all duration-200">
               <div className="flex items-center gap-3 mb-2">
@@ -328,7 +328,7 @@ export const Dashboard = () => {
             </Card>
 
             {/* Monthly Comparison Bar Chart */}
-            <Card className="col-span-1 md:col-span-2 p-6 border border-border rounded-md">
+            <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
               <h3 className="text-xl font-medium mb-4">הוצאות לפי חודש</h3>
               {monthlyData.length > 0 && monthlyData.some((m) => m.total > 0) ? (
                 <ResponsiveContainer width="100%" height={200}>
@@ -373,10 +373,10 @@ export const Dashboard = () => {
             </Card>
 
             {/* Pie Chart */}
-            <Card className="col-span-1 md:col-span-2 row-span-2 p-6 border border-border rounded-md">
+            <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
               <h3 className="text-xl font-medium mb-4">הוצאות לפי קטגוריה</h3>
               {chartData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={300}>
+                <ResponsiveContainer width="100%" height={280}>
                   <PieChart>
                     <Pie
                       data={chartData}
@@ -384,7 +384,7 @@ export const Dashboard = () => {
                       cy="50%"
                       labelLine={false}
                       label={(entry) => `${entry.name}: ₪${entry.value.toFixed(0)}`}
-                      outerRadius={80}
+                      outerRadius={90}
                       fill="#8884d8"
                       dataKey="value"
                     >
@@ -397,16 +397,16 @@ export const Dashboard = () => {
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-[300px] flex items-center justify-center text-muted-foreground">
+                <div className="h-[280px] flex items-center justify-center text-muted-foreground">
                   אין נתונים לתצוגה
                 </div>
               )}
             </Card>
 
             {/* Budgets Card */}
-            <Card className="col-span-1 md:col-span-3 lg:col-span-4 p-6 border border-border rounded-md" data-testid="budgets-card">
+            <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md" data-testid="budgets-card">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-xl font-medium">תקציבים חודשיים</h3>
+                <h3 className="text-xl font-medium">תקציבים (30 ימים אחרונים)</h3>
                 <Button
                   variant="outline"
                   size="sm"
@@ -414,11 +414,11 @@ export const Dashboard = () => {
                   data-testid="manage-budgets-button"
                 >
                   <Target size={16} className="mr-2" />
-                  נהל תקציבים
+                  נהל
                 </Button>
               </div>
               {budgets.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <div className="space-y-3 max-h-[280px] overflow-y-auto">
                   {budgets.map((b) => {
                     const pct = Math.min(b.percentage, 100);
                     const overspent = b.percentage > 100;
@@ -431,28 +431,20 @@ export const Dashboard = () => {
                     return (
                       <div
                         key={b.id}
-                        className="p-4 border border-border rounded-md hover:shadow-sm transition-all"
+                        className="p-3 border border-border rounded-md"
                         data-testid={`budget-${b.category}`}
                       >
                         <div className="flex items-center justify-between mb-2">
                           <span
-                            className="text-sm px-2 py-0.5 rounded-md font-medium"
+                            className="text-xs px-2 py-0.5 rounded-md font-medium"
                             style={{ backgroundColor: COLORS[b.category] || '#999', color: 'white' }}
                           >
                             {b.category}
                           </span>
-                          {overspent && (
-                            <span className="text-xs font-medium text-destructive">חריגה!</span>
-                          )}
-                          {warning && (
-                            <span className="text-xs font-medium" style={{ color: 'hsl(33, 75%, 45%)' }}>
-                              קרוב לחריגה
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex justify-between text-sm mb-1">
-                          <span className="text-muted-foreground">₪{b.current_spent.toFixed(0)}</span>
-                          <span className="font-medium">₪{b.monthly_limit.toFixed(0)}</span>
+                          <span className="text-sm">
+                            <span className="font-medium">₪{b.current_spent.toFixed(0)}</span>
+                            <span className="text-muted-foreground"> / ₪{b.monthly_limit.toFixed(0)}</span>
+                          </span>
                         </div>
                         <div className="h-2 bg-muted rounded-full overflow-hidden">
                           <div
@@ -460,8 +452,16 @@ export const Dashboard = () => {
                             style={{ width: `${pct}%`, backgroundColor: barColor }}
                           />
                         </div>
-                        <div className="text-xs text-muted-foreground mt-1 text-left">
-                          {b.percentage.toFixed(0)}%
+                        <div className="flex justify-between text-xs mt-1">
+                          <span className="text-muted-foreground">{b.percentage.toFixed(0)}%</span>
+                          {overspent && (
+                            <span className="font-medium text-destructive">חריגה!</span>
+                          )}
+                          {warning && (
+                            <span className="font-medium" style={{ color: 'hsl(33, 75%, 45%)' }}>
+                              קרוב לחריגה
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -471,7 +471,7 @@ export const Dashboard = () => {
                 <div className="text-center py-8">
                   <Target size={48} className="mx-auto text-muted-foreground mb-3" weight="duotone" />
                   <p className="text-muted-foreground text-sm mb-3">
-                    הגדר תקציב חודשי לקטגוריות כדי לקבל אזהרות על חריגות
+                    הגדר תקציב חודשי לקטגוריות
                   </p>
                   <Button
                     variant="outline"
@@ -487,7 +487,7 @@ export const Dashboard = () => {
             </Card>
 
             {/* Recent Transactions */}
-            <Card className="col-span-1 md:col-span-3 lg:col-span-4 p-6 border border-border rounded-md">
+            <Card className="col-span-1 md:col-span-2 lg:col-span-4 p-6 border border-border rounded-md">
               <h3 className="text-xl font-medium mb-4">עסקאות אחרונות</h3>
               {transactions.length > 0 ? (
                 <div className="overflow-x-auto">

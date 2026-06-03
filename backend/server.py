@@ -878,15 +878,14 @@ async def get_summary(
 async def get_budgets(current_user: dict = Depends(get_current_user)):
     budgets = await db.budgets.find({"user_id": current_user["_id"]}).to_list(1000)
     
-    # Get current month spending per category
-    now = datetime.now(timezone.utc)
-    month_start = now.strftime("%Y-%m-01")
+    # Get spending in last 30 days per category
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     
     pipeline = [
         {"$match": {
             "user_id": current_user["_id"],
             "amount": {"$lt": 0},
-            "date": {"$gte": month_start}
+            "date": {"$gte": cutoff}
         }},
         {"$group": {"_id": "$category", "total": {"$sum": "$amount"}}}
     ]
@@ -929,15 +928,14 @@ async def create_or_update_budget(budget: BudgetCreate, current_user: dict = Dep
         })
         budget_id = str(result.inserted_id)
     
-    # Get current spending
-    now = datetime.now(timezone.utc)
-    month_start = now.strftime("%Y-%m-01")
+    # Get spending in last 30 days
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     pipeline = [
         {"$match": {
             "user_id": current_user["_id"],
             "category": budget.category,
             "amount": {"$lt": 0},
-            "date": {"$gte": month_start}
+            "date": {"$gte": cutoff}
         }},
         {"$group": {"_id": None, "total": {"$sum": "$amount"}}}
     ]
