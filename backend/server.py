@@ -172,6 +172,17 @@ class AnalyticsSummary(BaseModel):
     transaction_count: int
     categories: List[CategorySummary]
 
+class BudgetCreate(BaseModel):
+    category: str
+    monthly_limit: float
+
+class BudgetResponse(BaseModel):
+    id: str
+    category: str
+    monthly_limit: float
+    current_spent: float = 0
+    percentage: float = 0
+
 # Helper to set auth cookies
 def set_auth_cookies(response: Response, user_id: str, email: str):
     access_token = create_access_token(user_id, email)
@@ -862,9 +873,99 @@ async def get_summary(
         categories=categories
     )
 
+# Budget endpoints
+@api_router.get("/budgets", response_model=List[BudgetResponse])
+async def get_budgets(current_user: dict = Depends(get_current_user)):
+    budgets = await db.budgets.find({"user_id": current_user["_id"]}).to_list(1000)
+    
+    # Get current month spending per category
+    now = datetime.now(timezone.utc)
+    month_start = now.strftime("%Y-%m-01")
+    
+    pipeline = [
+        {"$match": {
+            "user_id": current_user["_id"],
+            "amount": {"$lt": 0},
+            "date": {"$gte": month_start}
+        }},
+        {"$group": {"_id": "$category", "total": {"$sum": "$amount"}}}
+    ]
+    spending = {r["_id"]: abs(r["total"]) for r in await db.transactions.aggregate(pipeline).to_list(100)}
+    
+    result = []
+    for budget in budgets:
+        category = budget["category"]
+        spent = spending.get(category, 0)
+        limit = budget["monthly_limit"]
+        pct = (spent / limit * 100) if limit > 0 else 0
+        result.append(BudgetResponse(
+            id=str(budget["_id"]),
+            category=category,
+            monthly_limit=limit,
+            current_spent=round(spent, 2),
+            percentage=round(pct, 1)
+        ))
+    return result
+
+@api_router.post("/budgets", response_model=BudgetResponse)
+async def create_or_update_budget(budget: BudgetCreate, current_user: dict = Depends(get_current_user)):
+    existing = await db.budgets.find_one({
+        "user_id": current_user["_id"],
+        "category": budget.category
+    })
+    
+    if existing:
+        await db.budgets.update_one(
+            {"_id": existing["_id"]},
+            {"$set": {"monthly_limit": budget.monthly_limit}}
+        )
+        budget_id = str(existing["_id"])
+    else:
+        result = await db.budgets.insert_one({
+            "user_id": current_user["_id"],
+            "category": budget.category,
+            "monthly_limit": budget.monthly_limit,
+            "created_at": datetime.now(timezone.utc)
+        })
+        budget_id = str(result.inserted_id)
+    
+    # Get current spending
+    now = datetime.now(timezone.utc)
+    month_start = now.strftime("%Y-%m-01")
+    pipeline = [
+        {"$match": {
+            "user_id": current_user["_id"],
+            "category": budget.category,
+            "amount": {"$lt": 0},
+            "date": {"$gte": month_start}
+        }},
+        {"$group": {"_id": None, "total": {"$sum": "$amount"}}}
+    ]
+    result = await db.transactions.aggregate(pipeline).to_list(1)
+    spent = abs(result[0]["total"]) if result else 0
+    pct = (spent / budget.monthly_limit * 100) if budget.monthly_limit > 0 else 0
+    
+    return BudgetResponse(
+        id=budget_id,
+        category=budget.category,
+        monthly_limit=budget.monthly_limit,
+        current_spent=round(spent, 2),
+        percentage=round(pct, 1)
+    )
+
+@api_router.delete("/budgets/{budget_id}")
+async def delete_budget(budget_id: str, current_user: dict = Depends(get_current_user)):
+    try:
+        obj_id = ObjectId(budget_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid budget id")
+    result = await db.budgets.delete_one({"_id": obj_id, "user_id": current_user["_id"]})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    return {"message": "Budget deleted"}
+
 @api_router.get("/analytics/monthly")
 async def get_monthly_summary(current_user: dict = Depends(get_current_user)):
-    """Return monthly spending totals for the last 12 months"""
     pipeline = [
         {"$match": {"user_id": current_user["_id"], "amount": {"$lt": 0}}},
         {

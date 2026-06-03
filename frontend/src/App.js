@@ -9,6 +9,7 @@ import { Accounts } from './pages/Accounts';
 import { AuthCallback } from './pages/AuthCallback';
 import { OtpVerify } from './pages/OtpVerify';
 import { Settings } from './pages/Settings';
+import { Budgets } from './pages/Budgets';
 import { Toaster } from './components/ui/sonner';
 import './App.css';
 
@@ -44,6 +45,14 @@ function AppRouter() {
         element={
           <ProtectedRoute>
             <Settings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/budgets"
+        element={
+          <ProtectedRoute>
+            <Budgets />
           </ProtectedRoute>
         }
       />

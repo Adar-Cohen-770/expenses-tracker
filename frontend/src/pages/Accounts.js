@@ -157,7 +157,7 @@ export const Accounts = () => {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-50 backdrop-blur-md bg-background/80 border-b border-border">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -177,7 +177,7 @@ export const Accounts = () => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <main className="px-6 py-8">
         <div className="mb-6 p-4 bg-accent/10 border border-accent/30 rounded-md flex items-start gap-3">
           <Sparkle size={24} className="text-accent flex-shrink-0 mt-1" weight="duotone" />
           <div className="flex-1">

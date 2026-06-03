@@ -20,6 +20,7 @@ import {
   Bank,
   ArrowsClockwise,
   Gear,
+  Target,
 } from '@phosphor-icons/react';
 import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns';
 import { he } from 'date-fns/locale';
@@ -42,9 +43,10 @@ export const Dashboard = () => {
   const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [dateRange, setDateRange] = useState({ from: null, to: null });
-  const [selectedMonth, setSelectedMonth] = useState(null);
+  const [selectedMonths, setSelectedMonths] = useState([]);  // Multi-select array
   const [filterMode, setFilterMode] = useState('range'); // 'range' | 'month' | 'all'
   const [monthlyData, setMonthlyData] = useState([]);
+  const [budgets, setBudgets] = useState([]);
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [loading, setLoading] = useState(false);
   const [scraping, setScraping] = useState(false);
@@ -52,8 +54,18 @@ export const Dashboard = () => {
   useEffect(() => {
     loadData();
     loadMonthly();
+    loadBudgets();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateRange, selectedMonth, filterMode]);
+  }, [dateRange, selectedMonths, filterMode]);
+
+  const loadBudgets = async () => {
+    try {
+      const { data } = await axios.get(`${API}/budgets`, { withCredentials: true });
+      setBudgets(data);
+    } catch (error) {
+      console.error('Error loading budgets:', error);
+    }
+  };
 
   const loadMonthly = async () => {
     try {
@@ -69,10 +81,11 @@ export const Dashboard = () => {
   };
 
   const getActiveDateParams = () => {
-    if (filterMode === 'month' && selectedMonth) {
+    if (filterMode === 'month' && selectedMonths.length > 0) {
+      const sorted = [...selectedMonths].sort((a, b) => a.getTime() - b.getTime());
       return {
-        start_date: format(startOfMonth(selectedMonth), 'yyyy-MM-dd'),
-        end_date: format(endOfMonth(selectedMonth), 'yyyy-MM-dd'),
+        start_date: format(startOfMonth(sorted[0]), 'yyyy-MM-dd'),
+        end_date: format(endOfMonth(sorted[sorted.length - 1]), 'yyyy-MM-dd'),
       };
     }
     if (filterMode === 'range') {
@@ -82,6 +95,17 @@ export const Dashboard = () => {
       return params;
     }
     return {};
+  };
+
+  const toggleMonth = (monthDate) => {
+    const monthKey = format(monthDate, 'yyyy-MM');
+    setSelectedMonths((prev) => {
+      const exists = prev.some((m) => format(m, 'yyyy-MM') === monthKey);
+      if (exists) {
+        return prev.filter((m) => format(m, 'yyyy-MM') !== monthKey);
+      }
+      return [...prev, monthDate];
+    });
   };
 
   const loadData = async () => {
@@ -116,8 +140,11 @@ export const Dashboard = () => {
 
   const filterLabel = () => {
     if (filterMode === 'all') return 'כל הזמן';
-    if (filterMode === 'month' && selectedMonth) {
-      return format(selectedMonth, 'MMMM yyyy', { locale: he });
+    if (filterMode === 'month' && selectedMonths.length > 0) {
+      if (selectedMonths.length === 1) {
+        return format(selectedMonths[0], 'MMMM yyyy', { locale: he });
+      }
+      return `${selectedMonths.length} חודשים`;
     }
     if (filterMode === 'range') {
       if (!dateRange.from) return 'בחר טווח';
@@ -168,7 +195,7 @@ export const Dashboard = () => {
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="sticky top-0 z-50 backdrop-blur-md bg-background/80 border-b border-border">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Wallet size={32} weight="duotone" className="text-primary" />
             <h1 className="text-2xl font-light tracking-tight">מעקב הוצאות</h1>
@@ -200,7 +227,7 @@ export const Dashboard = () => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <main className="px-6 py-8">
         {/* Controls */}
         <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <Popover>
@@ -226,18 +253,22 @@ export const Dashboard = () => {
                   />
                 </TabsContent>
                 <TabsContent value="month" className="m-0 p-4">
+                  <div className="text-xs text-muted-foreground mb-3 text-center">
+                    לחץ על כמה חודשים לבחור מספר חודשים
+                  </div>
                   <div className="grid grid-cols-3 gap-2 max-w-xs">
                     {Array.from({ length: 12 }, (_, i) => {
                       const monthDate = subMonths(new Date(), i);
-                      const isSelected =
-                        selectedMonth &&
-                        format(selectedMonth, 'yyyy-MM') === format(monthDate, 'yyyy-MM');
+                      const monthKey = format(monthDate, 'yyyy-MM');
+                      const isSelected = selectedMonths.some(
+                        (m) => format(m, 'yyyy-MM') === monthKey
+                      );
                       return (
                         <Button
                           key={i}
                           variant={isSelected ? 'default' : 'outline'}
                           size="sm"
-                          onClick={() => setSelectedMonth(monthDate)}
+                          onClick={() => toggleMonth(monthDate)}
                           data-testid={`month-button-${i}`}
                           className="text-xs"
                         >
@@ -246,6 +277,17 @@ export const Dashboard = () => {
                       );
                     })}
                   </div>
+                  {selectedMonths.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedMonths([])}
+                      className="mt-3 w-full text-xs"
+                      data-testid="clear-months-button"
+                    >
+                      נקה בחירה
+                    </Button>
+                  )}
                 </TabsContent>
                 <TabsContent value="all" className="m-0 p-6 text-center text-sm text-muted-foreground">
                   מציג נתונים מכל הזמן
@@ -357,6 +399,89 @@ export const Dashboard = () => {
               ) : (
                 <div className="h-[300px] flex items-center justify-center text-muted-foreground">
                   אין נתונים לתצוגה
+                </div>
+              )}
+            </Card>
+
+            {/* Budgets Card */}
+            <Card className="col-span-1 md:col-span-3 lg:col-span-4 p-6 border border-border rounded-md" data-testid="budgets-card">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-xl font-medium">תקציבים חודשיים</h3>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate('/budgets')}
+                  data-testid="manage-budgets-button"
+                >
+                  <Target size={16} className="mr-2" />
+                  נהל תקציבים
+                </Button>
+              </div>
+              {budgets.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {budgets.map((b) => {
+                    const pct = Math.min(b.percentage, 100);
+                    const overspent = b.percentage > 100;
+                    const warning = b.percentage >= 80 && b.percentage <= 100;
+                    const barColor = overspent
+                      ? 'hsl(0, 70%, 50%)'
+                      : warning
+                      ? 'hsl(33, 75%, 55%)'
+                      : COLORS[b.category] || 'hsl(155, 35%, 38%)';
+                    return (
+                      <div
+                        key={b.id}
+                        className="p-4 border border-border rounded-md hover:shadow-sm transition-all"
+                        data-testid={`budget-${b.category}`}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span
+                            className="text-sm px-2 py-0.5 rounded-md font-medium"
+                            style={{ backgroundColor: COLORS[b.category] || '#999', color: 'white' }}
+                          >
+                            {b.category}
+                          </span>
+                          {overspent && (
+                            <span className="text-xs font-medium text-destructive">חריגה!</span>
+                          )}
+                          {warning && (
+                            <span className="text-xs font-medium" style={{ color: 'hsl(33, 75%, 45%)' }}>
+                              קרוב לחריגה
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="text-muted-foreground">₪{b.current_spent.toFixed(0)}</span>
+                          <span className="font-medium">₪{b.monthly_limit.toFixed(0)}</span>
+                        </div>
+                        <div className="h-2 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-500"
+                            style={{ width: `${pct}%`, backgroundColor: barColor }}
+                          />
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1 text-left">
+                          {b.percentage.toFixed(0)}%
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-center py-8">
+                  <Target size={48} className="mx-auto text-muted-foreground mb-3" weight="duotone" />
+                  <p className="text-muted-foreground text-sm mb-3">
+                    הגדר תקציב חודשי לקטגוריות כדי לקבל אזהרות על חריגות
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate('/budgets')}
+                    data-testid="setup-budget-button"
+                  >
+                    <Target size={16} className="mr-2" />
+                    הוסף תקציב ראשון
+                  </Button>
                 </div>
               )}
             </Card>
