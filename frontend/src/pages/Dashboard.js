@@ -331,15 +331,15 @@ export const Dashboard = () => {
             <Card className="col-span-1 md:col-span-2 lg:col-span-2 p-6 border border-border rounded-md">
               <h3 className="text-xl font-medium mb-4">הוצאות לפי קטגוריה</h3>
               {chartData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={280}>
-                  <PieChart>
+                <ResponsiveContainer width="100%" height={340}>
+                  <PieChart margin={{ top: 30, right: 80, bottom: 30, left: 80 }}>
                     <Pie
                       data={chartData}
                       cx="50%"
                       cy="45%"
-                      labelLine={false}
+                      labelLine={true}
                       label={(entry) => `${entry.name}: ₪${entry.value.toFixed(0)}`}
-                      outerRadius={85}
+                      outerRadius={75}
                       fill="#8884d8"
                       dataKey="value"
                     >
@@ -352,7 +352,7 @@ export const Dashboard = () => {
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-[280px] flex items-center justify-center text-muted-foreground">
+                <div className="h-[340px] flex items-center justify-center text-muted-foreground">
                   אין נתונים לתצוגה
                 </div>
               )}
