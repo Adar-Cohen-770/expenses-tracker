@@ -122,6 +122,8 @@ class UserResponse(BaseModel):
     role: str = "user"
     two_fa_enabled: bool = False
     auth_provider: str = "local"
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
 
 class OTPVerify(BaseModel):
     email: EmailStr
@@ -131,6 +133,8 @@ class LoginResponse(BaseModel):
     requires_otp: bool = False
     user: Optional[UserResponse] = None
     message: str = ""
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
 
 class GoogleSessionRequest(BaseModel):
     session_id: str
@@ -189,6 +193,7 @@ def set_auth_cookies(response: Response, user_id: str, email: str):
     refresh_token = create_refresh_token(user_id)
     response.set_cookie(key="access_token", value=access_token, httponly=True, secure=True, samesite="none", max_age=3600, path="/")
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=True, samesite="none", max_age=604800, path="/")
+    return access_token, refresh_token
 
 # Email OTP helpers
 def generate_otp() -> str:
@@ -242,7 +247,13 @@ async def register(user: UserRegister, response: Response):
     
     set_auth_cookies(response, user_id, email)
     
-    return UserResponse(id=user_id, email=email, name=user.name, role="user", two_fa_enabled=False, auth_provider="local")
+    access_token = create_access_token(user_id, email)
+    refresh_token_val = create_refresh_token(user_id)
+    return UserResponse(
+        id=user_id, email=email, name=user.name, role="user",
+        two_fa_enabled=False, auth_provider="local",
+        access_token=access_token, refresh_token=refresh_token_val
+    )
 
 @api_router.post("/auth/login", response_model=LoginResponse)
 async def login(credentials: UserLogin, response: Response):
@@ -278,6 +289,8 @@ async def login(credentials: UserLogin, response: Response):
     
     set_auth_cookies(response, user_id, email)
     
+    access_token = create_access_token(user_id, email)
+    refresh_token_val = create_refresh_token(user_id)
     return LoginResponse(
         requires_otp=False,
         user=UserResponse(
@@ -287,7 +300,9 @@ async def login(credentials: UserLogin, response: Response):
             role=user.get("role", "user"),
             two_fa_enabled=user.get("two_fa_enabled", False),
             auth_provider=user.get("auth_provider", "local")
-        )
+        ),
+        access_token=access_token,
+        refresh_token=refresh_token_val
     )
 
 @api_router.post("/auth/verify-otp", response_model=UserResponse)
@@ -320,13 +335,17 @@ async def verify_otp(data: OTPVerify, response: Response):
     user_id = str(user["_id"])
     set_auth_cookies(response, user_id, email)
     
+    access_token = create_access_token(user_id, email)
+    refresh_token_val = create_refresh_token(user_id)
     return UserResponse(
         id=user_id,
         email=email,
         name=user["name"],
         role=user.get("role", "user"),
         two_fa_enabled=user.get("two_fa_enabled", False),
-        auth_provider=user.get("auth_provider", "local")
+        auth_provider=user.get("auth_provider", "local"),
+        access_token=access_token,
+        refresh_token=refresh_token_val
     )
 
 @api_router.post("/auth/resend-otp")
@@ -396,13 +415,17 @@ async def google_session(data: GoogleSessionRequest, response: Response):
     
     set_auth_cookies(response, user_id, email)
     
+    access_token = create_access_token(user_id, email)
+    refresh_token_val = create_refresh_token(user_id)
     return UserResponse(
         id=user_id,
         email=email,
         name=name,
         role=user.get("role", "user"),
         two_fa_enabled=user.get("two_fa_enabled", False),
-        auth_provider=user.get("auth_provider", "google")
+        auth_provider=user.get("auth_provider", "google"),
+        access_token=access_token,
+        refresh_token=refresh_token_val
     )
 
 @api_router.post("/auth/2fa/enable")
@@ -442,8 +465,13 @@ async def logout(response: Response, current_user: dict = Depends(get_current_us
 
 @api_router.post("/auth/refresh")
 async def refresh_token(request: Request, response: Response):
-    """Refresh access_token using refresh_token cookie"""
+    """Refresh access_token using refresh_token (from cookie or body)"""
     rt = request.cookies.get("refresh_token")
+    if not rt:
+        # Try Authorization header (Bearer)
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            rt = auth[7:]
     if not rt:
         raise HTTPException(status_code=401, detail="No refresh token")
     try:
@@ -456,7 +484,9 @@ async def refresh_token(request: Request, response: Response):
         
         user_id = str(user["_id"])
         set_auth_cookies(response, user_id, user["email"])
-        return {"message": "Token refreshed"}
+        access_token = create_access_token(user_id, user["email"])
+        refresh_token_val = create_refresh_token(user_id)
+        return {"message": "Token refreshed", "access_token": access_token, "refresh_token": refresh_token_val}
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Refresh token expired")
     except jwt.InvalidTokenError:

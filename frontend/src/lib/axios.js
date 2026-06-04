@@ -2,19 +2,39 @@ import axios from 'axios';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-// Setup axios defaults
+// Setup axios defaults - send cookies AND we'll also add Authorization header
 axios.defaults.withCredentials = true;
+
+// Token storage helpers
+export const tokenStorage = {
+  getAccessToken: () => localStorage.getItem('access_token'),
+  getRefreshToken: () => localStorage.getItem('refresh_token'),
+  setTokens: (accessToken, refreshToken) => {
+    if (accessToken) localStorage.setItem('access_token', accessToken);
+    if (refreshToken) localStorage.setItem('refresh_token', refreshToken);
+  },
+  clearTokens: () => {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+  },
+};
+
+// Request interceptor - add Authorization header from localStorage as fallback for cookies
+axios.interceptors.request.use((config) => {
+  const token = tokenStorage.getAccessToken();
+  if (token && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
 let isRefreshing = false;
 let failedQueue = [];
 
 const processQueue = (error) => {
   failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve();
-    }
+    if (error) prom.reject(error);
+    else prom.resolve();
   });
   failedQueue = [];
 };
@@ -24,7 +44,6 @@ axios.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    // Don't retry refresh requests, login, register, or non-401 errors
     const isAuthEndpoint =
       originalRequest.url?.includes('/auth/login') ||
       originalRequest.url?.includes('/auth/register') ||
@@ -36,7 +55,6 @@ axios.interceptors.response.use(
     }
 
     if (isRefreshing) {
-      // Queue this request until current refresh completes
       return new Promise((resolve, reject) => {
         failedQueue.push({ resolve, reject });
       })
@@ -48,12 +66,25 @@ axios.interceptors.response.use(
     isRefreshing = true;
 
     try {
-      await axios.post(`${API}/auth/refresh`, {}, { withCredentials: true });
+      // Send refresh_token in Authorization header (fallback for blocked cookies)
+      const refreshToken = tokenStorage.getRefreshToken();
+      const headers = refreshToken ? { Authorization: `Bearer ${refreshToken}` } : {};
+      const { data } = await axios.post(`${API}/auth/refresh`, {}, {
+        withCredentials: true,
+        headers,
+      });
+      if (data.access_token) {
+        tokenStorage.setTokens(data.access_token, data.refresh_token);
+      }
       processQueue(null);
+      // Retry original with new token
+      if (data.access_token) {
+        originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
+      }
       return axios(originalRequest);
     } catch (refreshError) {
       processQueue(refreshError);
-      // Refresh failed - redirect to login (only if not already there)
+      tokenStorage.clearTokens();
       if (!window.location.pathname.includes('/login')) {
         window.location.href = '/login';
       }

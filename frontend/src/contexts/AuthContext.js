@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { tokenStorage } from '../lib/axios';
 
 const AuthContext = createContext(null);
 
@@ -18,8 +19,6 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // CRITICAL: If returning from OAuth callback, skip the /me check.
-    // AuthCallback will exchange the session_id and establish the session first.
     if (window.location.hash?.includes('session_id=')) {
       setLoading(false);
       return;
@@ -33,8 +32,15 @@ export const AuthProvider = ({ children }) => {
       setUser(data);
     } catch (error) {
       setUser(false);
+      tokenStorage.clearTokens();
     } finally {
       setLoading(false);
+    }
+  };
+
+  const storeTokens = (data) => {
+    if (data?.access_token) {
+      tokenStorage.setTokens(data.access_token, data.refresh_token);
     }
   };
 
@@ -47,6 +53,7 @@ export const AuthProvider = ({ children }) => {
     if (data.requires_otp) {
       return { requires_otp: true, email };
     }
+    storeTokens(data);
     setUser(data.user);
     return { requires_otp: false, user: data.user };
   };
@@ -57,6 +64,7 @@ export const AuthProvider = ({ children }) => {
       { email, otp },
       { withCredentials: true }
     );
+    storeTokens(data);
     setUser(data);
     return data;
   };
@@ -71,6 +79,7 @@ export const AuthProvider = ({ children }) => {
       { email, password, name },
       { withCredentials: true }
     );
+    storeTokens(data);
     setUser(data);
     return data;
   };
@@ -87,12 +96,18 @@ export const AuthProvider = ({ children }) => {
       { session_id: sessionId },
       { withCredentials: true }
     );
+    storeTokens(data);
     setUser(data);
     return data;
   };
 
   const logout = async () => {
-    await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
+    try {
+      await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
+    } catch (e) {
+      // ignore
+    }
+    tokenStorage.clearTokens();
     setUser(false);
   };
 
