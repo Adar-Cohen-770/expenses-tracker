@@ -51,7 +51,6 @@ export const Dashboard = () => {
   const navigate = useNavigate();
   const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
-  const [comparison, setComparison] = useState(null);
   const [dateRange, setDateRange] = useState({ from: null, to: null });
   const [selectedMonths, setSelectedMonths] = useState([]);
   const [filterMode, setFilterMode] = useState('range');
@@ -70,7 +69,6 @@ export const Dashboard = () => {
     loadData();
     loadMonthly();
     loadBudgets();
-    loadComparison();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateRange, selectedMonths, filterMode]);
 
@@ -82,15 +80,6 @@ export const Dashboard = () => {
     return () => clearTimeout(handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchTerm, filterCategory, minAmount, maxAmount]);
-
-  const loadComparison = async () => {
-    try {
-      const { data } = await axios.get(`${API}/analytics/comparison`, { withCredentials: true });
-      setComparison(data);
-    } catch (error) {
-      console.error('Error loading comparison:', error);
-    }
-  };
 
   const loadTransactionsWithFilters = async () => {
     try {
@@ -276,86 +265,6 @@ export const Dashboard = () => {
       </header>
 
       <main className="px-6 py-8">
-        {/* Month Comparison Card - Smart Insight */}
-        {comparison && comparison.previous_month_total > 0 && (
-          <Card className="mb-6 p-5 border border-border rounded-md bg-gradient-to-r from-primary/5 to-accent/5" data-testid="comparison-card">
-            <div className="flex items-center justify-between flex-wrap gap-4">
-              <div className="flex items-center gap-4">
-                <div className={`p-3 rounded-md ${comparison.change > 0 ? 'bg-destructive/10' : 'bg-primary/10'}`}>
-                  <TrendUp
-                    size={28}
-                    weight="duotone"
-                    className={comparison.change > 0 ? 'text-destructive' : 'text-primary'}
-                    style={comparison.change < 0 ? { transform: 'rotate(180deg)' } : {}}
-                  />
-                </div>
-                <div>
-                  <h3 className="text-lg font-medium">השוואה לחודש קודם</h3>
-                  <p className="text-sm text-muted-foreground">
-                    החודש הוצאת{' '}
-                    <span className="font-medium text-foreground">
-                      ₪{comparison.current_month_total.toFixed(0)}
-                    </span>
-                    {' '}לעומת{' '}
-                    <span className="font-medium text-foreground">
-                      ₪{comparison.previous_month_total.toFixed(0)}
-                    </span>
-                    {' '}בחודש שעבר
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-6">
-                <div className="text-center">
-                  <div className={`text-3xl font-light ${comparison.change > 0 ? 'text-destructive' : 'text-primary'}`} data-testid="comparison-change-percent">
-                    {comparison.change > 0 ? '↑' : '↓'} {Math.abs(comparison.change_percent).toFixed(0)}%
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {comparison.change > 0 ? `+₪${comparison.change.toFixed(0)}` : `₪${comparison.change.toFixed(0)}`}
-                  </div>
-                </div>
-
-                {comparison.top_category && (
-                  <div className="border-r border-border pr-6">
-                    <div className="text-xs text-muted-foreground mb-1">הקטגוריה הגדולה</div>
-                    <span
-                      className="inline-block px-3 py-1 rounded-md text-sm font-medium"
-                      style={{ backgroundColor: COLORS[comparison.top_category] || '#999', color: 'white' }}
-                      data-testid="comparison-top-category"
-                    >
-                      {comparison.top_category}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {comparison.categories && comparison.categories.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-border">
-                <div className="text-xs text-muted-foreground mb-2">השינויים הגדולים ביותר:</div>
-                <div className="flex flex-wrap gap-2">
-                  {comparison.categories.slice(0, 5).map((cat) => (
-                    <div
-                      key={cat.category}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-background border border-border rounded-md text-sm"
-                      data-testid={`comparison-cat-${cat.category}`}
-                    >
-                      <span
-                        className="px-2 py-0.5 rounded text-xs font-medium"
-                        style={{ backgroundColor: COLORS[cat.category] || '#999', color: 'white' }}
-                      >
-                        {cat.category}
-                      </span>
-                      <span className={cat.change > 0 ? 'text-destructive' : 'text-primary'}>
-                        {cat.change > 0 ? '+' : ''}₪{cat.change.toFixed(0)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </Card>
-        )}
         {/* Controls */}
         <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <Popover>
