@@ -853,6 +853,9 @@ async def get_transactions(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     category: Optional[str] = None,
+    search: Optional[str] = None,
+    min_amount: Optional[float] = None,
+    max_amount: Optional[float] = None,
     current_user: dict = Depends(get_current_user)
 ):
     query = {"user_id": current_user["_id"]}
@@ -867,6 +870,25 @@ async def get_transactions(
     
     if category:
         query["category"] = category
+    
+    if search:
+        query["description"] = {"$regex": search, "$options": "i"}
+    
+    # Amount filter (compare against absolute value of negative amounts = spending)
+    if min_amount is not None or max_amount is not None:
+        amount_conditions = []
+        if min_amount is not None:
+            amount_conditions.append({"$or": [
+                {"amount": {"$lte": -min_amount}},  # negative <= -min (e.g. -200 <= -100)
+                {"$and": [{"amount": {"$gte": min_amount}}, {"amount": {"$gt": 0}}]}
+            ]})
+        if max_amount is not None:
+            amount_conditions.append({"$or": [
+                {"amount": {"$gte": -max_amount}},  # negative >= -max
+                {"$and": [{"amount": {"$lte": max_amount}}, {"amount": {"$gt": 0}}]}
+            ]})
+        if amount_conditions:
+            query["$and"] = amount_conditions
     
     transactions = await db.transactions.find(query, {"_id": 1, "date": 1, "description": 1, "amount": 1, "category": 1, "currency": 1, "account_id": 1}).sort("date", -1).to_list(1000)
     
@@ -1044,6 +1066,68 @@ async def get_monthly_summary(current_user: dict = Depends(get_current_user)):
         })
     
     return {"months": months}
+
+@api_router.get("/analytics/comparison")
+async def get_month_comparison(current_user: dict = Depends(get_current_user)):
+    """Compare current month with previous month"""
+    now = datetime.now(timezone.utc)
+    
+    # Current month range
+    curr_start = now.replace(day=1).strftime("%Y-%m-%d")
+    # Previous month range
+    if now.month == 1:
+        prev_month_date = now.replace(year=now.year - 1, month=12, day=1)
+    else:
+        prev_month_date = now.replace(month=now.month - 1, day=1)
+    prev_start = prev_month_date.strftime("%Y-%m-%d")
+    prev_end = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m-%d")
+    
+    async def category_breakdown(start, end=None):
+        match = {"user_id": current_user["_id"], "amount": {"$lt": 0}, "date": {"$gte": start}}
+        if end:
+            match["date"]["$lte"] = end
+        pipeline = [
+            {"$match": match},
+            {"$group": {"_id": "$category", "total": {"$sum": "$amount"}}}
+        ]
+        results = await db.transactions.aggregate(pipeline).to_list(100)
+        return {r["_id"]: abs(r["total"]) for r in results}
+    
+    current = await category_breakdown(curr_start)
+    previous = await category_breakdown(prev_start, prev_end)
+    
+    current_total = sum(current.values())
+    previous_total = sum(previous.values())
+    
+    change = current_total - previous_total
+    change_percent = ((change / previous_total) * 100) if previous_total > 0 else (100 if current_total > 0 else 0)
+    
+    # Per-category change
+    all_categories = set(current.keys()) | set(previous.keys())
+    categories_change = []
+    for cat in all_categories:
+        curr_val = current.get(cat, 0)
+        prev_val = previous.get(cat, 0)
+        diff = curr_val - prev_val
+        categories_change.append({
+            "category": cat,
+            "current": round(curr_val, 2),
+            "previous": round(prev_val, 2),
+            "change": round(diff, 2),
+            "change_percent": round(((diff / prev_val) * 100) if prev_val > 0 else (100 if curr_val > 0 else 0), 1)
+        })
+    categories_change.sort(key=lambda x: abs(x["change"]), reverse=True)
+    
+    top_category = max(current.items(), key=lambda x: x[1])[0] if current else None
+    
+    return {
+        "current_month_total": round(current_total, 2),
+        "previous_month_total": round(previous_total, 2),
+        "change": round(change, 2),
+        "change_percent": round(change_percent, 1),
+        "top_category": top_category,
+        "categories": categories_change[:5]  # Top 5 by change magnitude
+    }
 
 # Startup events
 @app.on_event("startup")

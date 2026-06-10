@@ -9,6 +9,14 @@ import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
+import { Input } from '../components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
 import { toast } from 'sonner';
 import {
   Wallet,
@@ -21,6 +29,7 @@ import {
   ArrowsClockwise,
   Gear,
   Target,
+  MagnifyingGlass,
 } from '@phosphor-icons/react';
 import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns';
 import { he } from 'date-fns/locale';
@@ -42,21 +51,60 @@ export const Dashboard = () => {
   const navigate = useNavigate();
   const [summary, setSummary] = useState(null);
   const [transactions, setTransactions] = useState([]);
+  const [comparison, setComparison] = useState(null);
   const [dateRange, setDateRange] = useState({ from: null, to: null });
-  const [selectedMonths, setSelectedMonths] = useState([]);  // Multi-select array
-  const [filterMode, setFilterMode] = useState('range'); // 'range' | 'month' | 'all'
+  const [selectedMonths, setSelectedMonths] = useState([]);
+  const [filterMode, setFilterMode] = useState('range');
   const [monthlyData, setMonthlyData] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [loading, setLoading] = useState(false);
   const [scraping, setScraping] = useState(false);
+  // Search & filter states for transactions table
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterCategory, setFilterCategory] = useState('all');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
 
   useEffect(() => {
     loadData();
     loadMonthly();
     loadBudgets();
+    loadComparison();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateRange, selectedMonths, filterMode]);
+
+  // Reload transactions when filters change
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      loadTransactionsWithFilters();
+    }, 300);
+    return () => clearTimeout(handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm, filterCategory, minAmount, maxAmount]);
+
+  const loadComparison = async () => {
+    try {
+      const { data } = await axios.get(`${API}/analytics/comparison`, { withCredentials: true });
+      setComparison(data);
+    } catch (error) {
+      console.error('Error loading comparison:', error);
+    }
+  };
+
+  const loadTransactionsWithFilters = async () => {
+    try {
+      const params = getActiveDateParams();
+      if (searchTerm) params.search = searchTerm;
+      if (filterCategory && filterCategory !== 'all') params.category = filterCategory;
+      if (minAmount) params.min_amount = parseFloat(minAmount);
+      if (maxAmount) params.max_amount = parseFloat(maxAmount);
+      const { data } = await axios.get(`${API}/transactions`, { params, withCredentials: true });
+      setTransactions(data);
+    } catch (error) {
+      console.error('Error filtering transactions:', error);
+    }
+  };
 
   const loadBudgets = async () => {
     try {
@@ -228,6 +276,86 @@ export const Dashboard = () => {
       </header>
 
       <main className="px-6 py-8">
+        {/* Month Comparison Card - Smart Insight */}
+        {comparison && comparison.previous_month_total > 0 && (
+          <Card className="mb-6 p-5 border border-border rounded-md bg-gradient-to-r from-primary/5 to-accent/5" data-testid="comparison-card">
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <div className="flex items-center gap-4">
+                <div className={`p-3 rounded-md ${comparison.change > 0 ? 'bg-destructive/10' : 'bg-primary/10'}`}>
+                  <TrendUp
+                    size={28}
+                    weight="duotone"
+                    className={comparison.change > 0 ? 'text-destructive' : 'text-primary'}
+                    style={comparison.change < 0 ? { transform: 'rotate(180deg)' } : {}}
+                  />
+                </div>
+                <div>
+                  <h3 className="text-lg font-medium">השוואה לחודש קודם</h3>
+                  <p className="text-sm text-muted-foreground">
+                    החודש הוצאת{' '}
+                    <span className="font-medium text-foreground">
+                      ₪{comparison.current_month_total.toFixed(0)}
+                    </span>
+                    {' '}לעומת{' '}
+                    <span className="font-medium text-foreground">
+                      ₪{comparison.previous_month_total.toFixed(0)}
+                    </span>
+                    {' '}בחודש שעבר
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-6">
+                <div className="text-center">
+                  <div className={`text-3xl font-light ${comparison.change > 0 ? 'text-destructive' : 'text-primary'}`} data-testid="comparison-change-percent">
+                    {comparison.change > 0 ? '↑' : '↓'} {Math.abs(comparison.change_percent).toFixed(0)}%
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {comparison.change > 0 ? `+₪${comparison.change.toFixed(0)}` : `₪${comparison.change.toFixed(0)}`}
+                  </div>
+                </div>
+
+                {comparison.top_category && (
+                  <div className="border-r border-border pr-6">
+                    <div className="text-xs text-muted-foreground mb-1">הקטגוריה הגדולה</div>
+                    <span
+                      className="inline-block px-3 py-1 rounded-md text-sm font-medium"
+                      style={{ backgroundColor: COLORS[comparison.top_category] || '#999', color: 'white' }}
+                      data-testid="comparison-top-category"
+                    >
+                      {comparison.top_category}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {comparison.categories && comparison.categories.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-border">
+                <div className="text-xs text-muted-foreground mb-2">השינויים הגדולים ביותר:</div>
+                <div className="flex flex-wrap gap-2">
+                  {comparison.categories.slice(0, 5).map((cat) => (
+                    <div
+                      key={cat.category}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-background border border-border rounded-md text-sm"
+                      data-testid={`comparison-cat-${cat.category}`}
+                    >
+                      <span
+                        className="px-2 py-0.5 rounded text-xs font-medium"
+                        style={{ backgroundColor: COLORS[cat.category] || '#999', color: 'white' }}
+                      >
+                        {cat.category}
+                      </span>
+                      <span className={cat.change > 0 ? 'text-destructive' : 'text-primary'}>
+                        {cat.change > 0 ? '+' : ''}₪{cat.change.toFixed(0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
         {/* Controls */}
         <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
           <Popover>
@@ -490,7 +618,66 @@ export const Dashboard = () => {
 
             {/* Recent Transactions */}
             <Card className="col-span-1 md:col-span-2 lg:col-span-4 p-6 border border-border rounded-md">
-              <h3 className="text-xl font-medium mb-4">עסקאות אחרונות</h3>
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h3 className="text-xl font-medium">עסקאות אחרונות</h3>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="relative">
+                    <MagnifyingGlass size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      data-testid="transactions-search-input"
+                      type="text"
+                      placeholder="חפש לפי תיאור..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pr-9 w-48 h-9"
+                    />
+                  </div>
+                  <Select value={filterCategory} onValueChange={setFilterCategory}>
+                    <SelectTrigger className="w-36 h-9" data-testid="filter-category-select">
+                      <SelectValue placeholder="קטגוריה" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">כל הקטגוריות</SelectItem>
+                      {['מזון', 'תחבורה', 'בידור', 'קניות', 'בריאות', 'חשבונות', 'שונות'].map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    data-testid="min-amount-input"
+                    type="number"
+                    placeholder="מ-₪"
+                    value={minAmount}
+                    onChange={(e) => setMinAmount(e.target.value)}
+                    className="w-24 h-9"
+                  />
+                  <Input
+                    data-testid="max-amount-input"
+                    type="number"
+                    placeholder="עד ₪"
+                    value={maxAmount}
+                    onChange={(e) => setMaxAmount(e.target.value)}
+                    className="w-24 h-9"
+                  />
+                  {(searchTerm || filterCategory !== 'all' || minAmount || maxAmount) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSearchTerm('');
+                        setFilterCategory('all');
+                        setMinAmount('');
+                        setMaxAmount('');
+                      }}
+                      data-testid="clear-filters-button"
+                    >
+                      נקה
+                    </Button>
+                  )}
+                </div>
+              </div>
               {transactions.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full">
