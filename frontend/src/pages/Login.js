@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { LockKey, GoogleLogo } from '@phosphor-icons/react';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
+import { Wallet } from '@phosphor-icons/react';
 
 function formatApiErrorDetail(detail) {
   if (detail == null) return 'משהו השתבש. אנא נסה שנית.';
@@ -19,20 +20,20 @@ function formatApiErrorDetail(detail) {
 }
 
 export const Login = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [tab, setTab] = useState('login');
+  const [loginData, setLoginData] = useState({ email: '', password: '' });
+  const [registerData, setRegisterData] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, googleSignIn } = useAuth();
+  const { login, register } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = async (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
     try {
-      const result = await login(email, password);
+      const result = await login(loginData.email, loginData.password);
       if (result.requires_otp) {
         navigate('/verify-otp', { state: { email: result.email } });
       } else {
@@ -45,9 +46,23 @@ export const Login = () => {
     }
   };
 
-  // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-  const handleGoogleSignIn = () => {
-    googleSignIn('/dashboard');
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await register(registerData.email, registerData.password, registerData.name);
+      navigate('/dashboard');
+    } catch (e) {
+      setError(formatApiErrorDetail(e.response?.data?.detail) || e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const switchTab = (value) => {
+    setTab(value);
+    setError('');
   };
 
   return (
@@ -62,89 +77,141 @@ export const Login = () => {
       <div className="flex-1 flex items-center justify-center p-8 bg-background">
         <div className="w-full max-w-md space-y-8">
           <div className="text-center">
-            <LockKey size={48} className="mx-auto text-primary mb-4" weight="duotone" />
-            <h1 className="text-4xl font-light tracking-tight text-foreground">התחברות</h1>
-            <p className="mt-2 text-base text-muted-foreground">ברוכים השבים למעקב ההוצאות שלכם</p>
+            <Wallet size={48} className="mx-auto text-primary mb-4" weight="duotone" />
+            <h1 className="text-4xl font-light tracking-tight text-foreground">מעקב הוצאות</h1>
+            <p className="mt-2 text-base text-muted-foreground">
+              ניהול חכם של ההוצאות שלך
+            </p>
           </div>
 
-          {/* Google Sign In */}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full h-11"
-            onClick={handleGoogleSignIn}
-            data-testid="google-signin-button"
-          >
-            <GoogleLogo size={20} className="mr-2" weight="bold" />
-            התחבר עם Google
-          </Button>
+          <Tabs value={tab} onValueChange={switchTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-2 h-12" data-testid="auth-tabs">
+              <TabsTrigger value="login" data-testid="login-tab" className="text-base">
+                התחברות
+              </TabsTrigger>
+              <TabsTrigger value="register" data-testid="register-tab" className="text-base">
+                הרשמה
+              </TabsTrigger>
+            </TabsList>
 
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">או המשך עם אימייל</span>
-            </div>
-          </div>
+            <TabsContent value="login" className="mt-6">
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <Label htmlFor="login-email" data-testid="login-email-label">
+                    אימייל
+                  </Label>
+                  <Input
+                    id="login-email"
+                    data-testid="login-email-input"
+                    type="email"
+                    value={loginData.email}
+                    onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="login-password" data-testid="login-password-label">
+                    סיסמה
+                  </Label>
+                  <Input
+                    id="login-password"
+                    data-testid="login-password-input"
+                    type="password"
+                    value={loginData.password}
+                    onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
+                    required
+                    className="mt-1"
+                  />
+                </div>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-4">
-              <div>
-                <Label htmlFor="email" data-testid="login-email-label">
-                  אימייל
-                </Label>
-                <Input
-                  id="email"
-                  data-testid="login-email-input"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <Label htmlFor="password" data-testid="login-password-label">
-                  סיסמה
-                </Label>
-                <Input
-                  id="password"
-                  data-testid="login-password-input"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="mt-1"
-                />
-              </div>
-            </div>
+                {error && tab === 'login' && (
+                  <div
+                    className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
+                    data-testid="login-error-message"
+                  >
+                    {error}
+                  </div>
+                )}
 
-            {error && (
-              <div
-                className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
-                data-testid="login-error-message"
-              >
-                {error}
-              </div>
-            )}
+                <Button
+                  type="submit"
+                  data-testid="login-submit-button"
+                  className="w-full h-11"
+                  disabled={loading}
+                >
+                  {loading ? 'מתחבר...' : 'התחבר לחשבון'}
+                </Button>
+              </form>
+            </TabsContent>
 
-            <Button
-              type="submit"
-              data-testid="login-submit-button"
-              className="w-full"
-              disabled={loading}
-            >
-              {loading ? 'מתחבר...' : 'התחבר'}
-            </Button>
-          </form>
+            <TabsContent value="register" className="mt-6">
+              <form onSubmit={handleRegister} className="space-y-4">
+                <div>
+                  <Label htmlFor="reg-name" data-testid="register-name-label">
+                    שם מלא
+                  </Label>
+                  <Input
+                    id="reg-name"
+                    data-testid="register-name-input"
+                    type="text"
+                    value={registerData.name}
+                    onChange={(e) => setRegisterData({ ...registerData, name: e.target.value })}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="reg-email" data-testid="register-email-label">
+                    אימייל
+                  </Label>
+                  <Input
+                    id="reg-email"
+                    data-testid="register-email-input"
+                    type="email"
+                    value={registerData.email}
+                    onChange={(e) => setRegisterData({ ...registerData, email: e.target.value })}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="reg-password" data-testid="register-password-label">
+                    סיסמה
+                  </Label>
+                  <Input
+                    id="reg-password"
+                    data-testid="register-password-input"
+                    type="password"
+                    value={registerData.password}
+                    onChange={(e) => setRegisterData({ ...registerData, password: e.target.value })}
+                    required
+                    minLength={6}
+                    className="mt-1"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">לפחות 6 תווים</p>
+                </div>
 
-          <p className="text-center text-sm text-muted-foreground">
-            אין לך חשבון?{' '}
-            <Link to="/register" className="text-primary hover:underline" data-testid="register-link">
-              הירשם כאן
-            </Link>
-          </p>
+                {error && tab === 'register' && (
+                  <div
+                    className="text-sm text-destructive bg-destructive/10 p-3 rounded-md"
+                    data-testid="register-error-message"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  data-testid="register-submit-button"
+                  className="w-full h-11"
+                  disabled={loading}
+                >
+                  {loading ? 'נרשם...' : 'צור חשבון חדש'}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
         </div>
       </div>
     </div>
