@@ -566,44 +566,44 @@ export const Dashboard = () => {
                 </div>
               </div>
               {transactions.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-border text-right">
-                        <th className="py-3 px-4 text-sm font-medium text-muted-foreground">תאריך</th>
-                        <th className="py-3 px-4 text-sm font-medium text-muted-foreground">תיאור</th>
-                        <th className="py-3 px-4 text-sm font-medium text-muted-foreground">קטגוריה</th>
-                        <th className="py-3 px-4 text-sm font-medium text-muted-foreground">סכום</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {transactions.slice(0, 20).map((txn) => (
-                        <tr
-                          key={txn.id}
-                          className="border-b border-border hover:bg-muted/50 cursor-pointer transition-all duration-200"
-                          onClick={() => setSelectedTransaction(txn)}
-                          data-testid={`transaction-row-${txn.id}`}
-                        >
-                          <td className="py-3 px-4 text-sm">{txn.date}</td>
-                          <td className="py-3 px-4 text-sm">{txn.description}</td>
-                          <td className="py-3 px-4 text-sm">
-                            <span
-                              className="inline-block px-2 py-1 rounded-md text-xs"
-                              style={{
-                                backgroundColor: COLORS[txn.category] || '#999',
-                                color: 'white',
-                              }}
-                            >
-                              {txn.category}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-sm font-medium">
-                            {txn.amount < 0 ? '-' : ''}₪{Math.abs(txn.amount).toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="space-y-2">
+                  {transactions.slice(0, 20).map((txn) => (
+                    <div
+                      key={txn.id}
+                      onClick={() => setSelectedTransaction(txn)}
+                      data-testid={`transaction-row-${txn.id}`}
+                      className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 border border-border rounded-md hover:bg-muted/50 hover:-translate-y-0.5 cursor-pointer transition-all duration-200"
+                    >
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">תאריך</div>
+                        <div className="text-sm font-medium">{txn.date}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">תיאור</div>
+                        <div className="text-sm font-medium truncate">{txn.description}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">קטגוריה</div>
+                        <div>
+                          <span
+                            className="inline-block px-2 py-1 rounded-md text-xs font-medium"
+                            style={{
+                              backgroundColor: COLORS[txn.category] || '#999',
+                              color: 'white',
+                            }}
+                          >
+                            {txn.category}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground mb-1">סכום</div>
+                        <div className={`text-sm font-medium ${txn.amount < 0 ? 'text-foreground' : 'text-primary'}`}>
+                          {txn.amount < 0 ? '-' : '+'}₪{Math.abs(txn.amount).toFixed(2)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
