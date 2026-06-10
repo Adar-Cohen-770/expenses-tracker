@@ -62,8 +62,6 @@ export const Dashboard = () => {
   // Search & filter states for transactions table
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
-  const [minAmount, setMinAmount] = useState('');
-  const [maxAmount, setMaxAmount] = useState('');
 
   useEffect(() => {
     loadData();
@@ -79,15 +77,13 @@ export const Dashboard = () => {
     }, 300);
     return () => clearTimeout(handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchTerm, filterCategory, minAmount, maxAmount]);
+  }, [searchTerm, filterCategory]);
 
   const loadTransactionsWithFilters = async () => {
     try {
       const params = getActiveDateParams();
       if (searchTerm) params.search = searchTerm;
       if (filterCategory && filterCategory !== 'all') params.category = filterCategory;
-      if (minAmount) params.min_amount = parseFloat(minAmount);
-      if (maxAmount) params.max_amount = parseFloat(maxAmount);
       const { data } = await axios.get(`${API}/transactions`, { params, withCredentials: true });
       setTransactions(data);
     } catch (error) {
@@ -554,31 +550,13 @@ export const Dashboard = () => {
                       ))}
                     </SelectContent>
                   </Select>
-                  <Input
-                    data-testid="min-amount-input"
-                    type="number"
-                    placeholder="מ-₪"
-                    value={minAmount}
-                    onChange={(e) => setMinAmount(e.target.value)}
-                    className="w-24 h-9"
-                  />
-                  <Input
-                    data-testid="max-amount-input"
-                    type="number"
-                    placeholder="עד ₪"
-                    value={maxAmount}
-                    onChange={(e) => setMaxAmount(e.target.value)}
-                    className="w-24 h-9"
-                  />
-                  {(searchTerm || filterCategory !== 'all' || minAmount || maxAmount) && (
+                  {(searchTerm || filterCategory !== 'all') && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => {
                         setSearchTerm('');
                         setFilterCategory('all');
-                        setMinAmount('');
-                        setMaxAmount('');
                       }}
                       data-testid="clear-filters-button"
                     >
