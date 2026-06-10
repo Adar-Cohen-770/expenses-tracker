@@ -62,6 +62,7 @@ export const Dashboard = () => {
   // Search & filter states for transactions table
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [filterType, setFilterType] = useState('all'); // 'all' | 'expense' | 'income'
 
   useEffect(() => {
     loadData();
@@ -77,7 +78,7 @@ export const Dashboard = () => {
     }, 300);
     return () => clearTimeout(handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchTerm, filterCategory]);
+  }, [searchTerm, filterCategory, filterType]);
 
   const loadTransactionsWithFilters = async () => {
     try {
@@ -85,7 +86,13 @@ export const Dashboard = () => {
       if (searchTerm) params.search = searchTerm;
       if (filterCategory && filterCategory !== 'all') params.category = filterCategory;
       const { data } = await axios.get(`${API}/transactions`, { params, withCredentials: true });
-      setTransactions(data);
+      // Client-side filter by type (expense/income)
+      const filtered = data.filter((txn) => {
+        if (filterType === 'expense') return txn.amount < 0;
+        if (filterType === 'income') return txn.amount >= 0;
+        return true;
+      });
+      setTransactions(filtered);
     } catch (error) {
       console.error('Error filtering transactions:', error);
     }
@@ -550,13 +557,35 @@ export const Dashboard = () => {
                       ))}
                     </SelectContent>
                   </Select>
-                  {(searchTerm || filterCategory !== 'all') && (
+                  <div className="flex items-center gap-1 border border-border rounded-md p-1" data-testid="type-filter-toggle">
+                    {[
+                      { value: 'all', label: 'הכל' },
+                      { value: 'expense', label: 'הוצאות' },
+                      { value: 'income', label: 'הכנסות' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setFilterType(opt.value)}
+                        data-testid={`type-filter-${opt.value}`}
+                        className={`px-3 py-1 text-xs rounded transition-all ${
+                          filterType === opt.value
+                            ? 'bg-primary text-primary-foreground font-medium'
+                            : 'hover:bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {(searchTerm || filterCategory !== 'all' || filterType !== 'all') && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => {
                         setSearchTerm('');
                         setFilterCategory('all');
+                        setFilterType('all');
                       }}
                       data-testid="clear-filters-button"
                     >
